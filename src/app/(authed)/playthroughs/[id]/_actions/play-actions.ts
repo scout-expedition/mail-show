@@ -304,8 +304,10 @@ export async function restartPhaseTimer(
   if (fetchError) throw new Error(fetchError.message);
 
   // Rewind the game clock: credit the elapsed phase slice back as paused time.
+  // Rounded — `total_paused_ms` is bigint and the caller's reading comes from
+  // a sub-millisecond `performance.now()` clock.
   const newTotalPausedMs =
-    playthrough.total_paused_ms + Math.max(0, elapsedPhaseMs);
+    playthrough.total_paused_ms + Math.round(Math.max(0, elapsedPhaseMs));
 
   const { error } = await supabase
     .from("playthroughs")

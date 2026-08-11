@@ -50,8 +50,14 @@ export function useServerClock(): () => number {
     return () => clearInterval(id);
   }, [syncNow]);
 
+  // Rounded: `performance.now()` is sub-millisecond, and every ms value
+  // derived from this accessor eventually reaches a bigint column
+  // (`total_paused_ms`, `elapsed_ms`), which rejects a float.
   return useCallback(
-    () => performance.now() + (offsetRef.current ?? Date.now() - performance.now()),
+    () =>
+      Math.round(
+        performance.now() + (offsetRef.current ?? Date.now() - performance.now())
+      ),
     []
   );
 }

@@ -33,7 +33,11 @@ import {
   setActivePlaythrough,
   updatePlaythrough,
 } from "./actions";
-import { chooseAction, clearChoice } from "./[id]/_actions/play-actions";
+import {
+  chooseAction,
+  clearChoice,
+  restartPhaseTimer,
+} from "./[id]/_actions/play-actions";
 
 const sb = makeTestClient();
 
@@ -364,5 +368,24 @@ describe("clearChoice", () => {
       .select("inspection_letter_id")
       .eq("playthrough_id", playthroughId);
     expect(data?.map((r) => r.inspection_letter_id)).toEqual([letterB]);
+  });
+});
+
+describe("restartPhaseTimer", () => {
+  it("should round a fractional elapsed reading before writing total_paused_ms", async () => {
+    const playthroughId = await addPlaythrough(sb, { suffix: "restart" });
+
+    // The client clock is `performance.now()`-based, so the elapsed reading
+    // arrives fractional. `total_paused_ms` is bigint and rejects a float.
+    await restartPhaseTimer(playthroughId, 188750.80004882812);
+
+    const { data } = await sb
+      .from("playthroughs")
+      .select("total_paused_ms, phase_total_paused_ms, phase_paused_at")
+      .eq("id", playthroughId)
+      .single();
+    expect(data?.total_paused_ms).toBe(188751);
+    expect(data?.phase_total_paused_ms).toBe(0);
+    expect(data?.phase_paused_at).toBeNull();
   });
 });
