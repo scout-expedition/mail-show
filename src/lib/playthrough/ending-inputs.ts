@@ -10,7 +10,15 @@ import {
   type EvalVariable,
   type PreviewSelections,
 } from "@/lib/endings/evaluator";
-import { ENDING_LOGIC_KINDS, type EndingLogicKind } from "@/lib/db/enums";
+import {
+  ENDING_LOGIC_KINDS,
+  RANDOM_ALL_SENTINEL,
+  RANDOM_REMAINING_SENTINEL,
+  RANDOM_RESULT_SENTINEL,
+  RANDOM_TIED_SENTINEL,
+  parseRandomSubset,
+  type EndingLogicKind,
+} from "@/lib/db/enums";
 import type { AggregateRef } from "@/lib/db/enums";
 import type {
   EndingVariable,
@@ -38,6 +46,50 @@ const IMPACT_COLUMNS: readonly (keyof Omit<PlaythroughVariables, "playthrough_id
   "pelico",
   "combined_national",
 ];
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function pickRandom<T>(pool: readonly T[]): T | null {
+  if (pool.length === 0) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+/**
+ * Turn the framework_selection document's result into a real
+ * `ending_documents.id`.
+ *
+ * A random `result_value` reaches the caller as an unexpanded sentinel
+ * whenever the pool lives outside the evaluator — for
+ * `framework_selection` that pool is "every framework document", which
+ * only the caller can supply (the logic-page preview does the same
+ * thing in its `rollPoolForSentinel`). Rolling here keeps the sentinel
+ * out of `playthroughs.ending_document_id`, which is a uuid column.
+ * Returns null when the result is neither a uuid nor a rollable
+ * sentinel, so the caller reports "no ending" rather than crashing.
+ */
+export async function resolveFrameworkResult(
+  supabase: Supabase,
+  result: string
+): Promise<string | null> {
+  if (UUID_RE.test(result)) return result;
+
+  const subset = parseRandomSubset(result);
+  if (subset) return pickRandom(subset.filter((id) => UUID_RE.test(id)));
+
+  const isRandom =
+    result === RANDOM_ALL_SENTINEL ||
+    result === RANDOM_RESULT_SENTINEL ||
+    result === RANDOM_TIED_SENTINEL ||
+    result === RANDOM_REMAINING_SENTINEL;
+  if (!isRandom) return null;
+
+  const { data } = await supabase
+    .from("ending_documents")
+    .select("id")
+    .eq("kind", "framework");
+  return pickRandom((data ?? []).map((d) => d.id as string));
+}
 
 async function loadDocBlocks(supabase: Supabase, docId: string) {
   const { data: blocks } = await supabase
@@ -90,9 +142,19 @@ function buildEvalInputs(
   };
 }
 
+/**
+ * Evaluate a playthrough's ending.
+ *
+ * Pass `pinnedFrameworkDocId` for a playthrough that has already ended:
+ * `endPlaythrough` stored the framework it rolled, and re-running the
+ * selection logic would roll a *different* framework on every render
+ * whenever the logic uses a random sentinel. Only the madlib text is
+ * re-evaluated in that case.
+ */
 export async function evaluatePlaythroughEnding(
   supabase: Supabase,
-  vars: PlaythroughVariables
+  vars: PlaythroughVariables,
+  pinnedFrameworkDocId?: string | null
 ): Promise<EndingResult> {
   const [{ data: allVarsData }, { data: allValuesData }] = await Promise.all([
     supabase.from("ending_variables").select("*"),
@@ -158,34 +220,46 @@ export async function evaluatePlaythroughEnding(
   }
 
   // --- Pass 1: evaluate framework_selection to find the framework ---
-  const selectionData = loaded.get("framework_selection");
-  if (!selectionData) {
-    return { frameworkDocId: null, frameworkName: null, paragraphs: [] };
+  // Skipped entirely when the caller pins an already-rolled framework.
+  let frameworkDocId: string | null = pinnedFrameworkDocId ?? null;
+
+  if (!frameworkDocId) {
+    const selectionData = loaded.get("framework_selection");
+    if (!selectionData) {
+      return { frameworkDocId: null, frameworkName: null, paragraphs: [] };
+    }
+
+    const selectionSelections: PreviewSelections = {
+      ...baseSelections,
+      tiebreak_docs: tiebreakDocs,
+    };
+    const selectionResolved = resolveAggregates(
+      selectionData.chips,
+      variableIndex,
+      selectionSelections
+    );
+    selectionSelections.resolved_aggregates = selectionResolved;
+
+    const selectionInputs = buildEvalInputs(
+      selectionData,
+      evalVariables,
+      selectionSelections
+    );
+    const selectionResult = evaluateDocument(selectionInputs);
+
+    if (selectionResult.length === 0) {
+      return { frameworkDocId: null, frameworkName: null, paragraphs: [] };
+    }
+
+    frameworkDocId = await resolveFrameworkResult(
+      supabase,
+      selectionResult[0]
+    );
   }
 
-  const selectionSelections: PreviewSelections = {
-    ...baseSelections,
-    tiebreak_docs: tiebreakDocs,
-  };
-  const selectionResolved = resolveAggregates(
-    selectionData.chips,
-    variableIndex,
-    selectionSelections
-  );
-  selectionSelections.resolved_aggregates = selectionResolved;
-
-  const selectionInputs = buildEvalInputs(
-    selectionData,
-    evalVariables,
-    selectionSelections
-  );
-  const selectionResult = evaluateDocument(selectionInputs);
-
-  if (selectionResult.length === 0) {
+  if (!frameworkDocId) {
     return { frameworkDocId: null, frameworkName: null, paragraphs: [] };
   }
-
-  const frameworkDocId = selectionResult[0];
 
   // Fetch the framework doc's name.
   const { data: frameworkDoc } = await supabase

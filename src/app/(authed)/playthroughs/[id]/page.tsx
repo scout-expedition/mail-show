@@ -158,7 +158,11 @@ export default async function PlaythroughDetail({
 
   if (playthrough.ended) {
     const endingResult = vars
-      ? await evaluatePlaythroughEnding(supabase, vars)
+      ? await evaluatePlaythroughEnding(
+          supabase,
+          vars,
+          playthrough.ending_document_id
+        )
       : { frameworkDocId: null, frameworkName: null, paragraphs: [] };
 
     // Load fired segments joined with report_segments_view for summary + report_id.

@@ -31,11 +31,12 @@ export function PhaseEnding({
       {noMatch ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-6 text-center">
           <p className="text-sm font-medium text-destructive">
-            No ending matched
+            {frameworkName ? "No ending text matched" : "No ending matched"}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            The framework selection logic returned no result for the current
-            variable values. Check the ending configuration.
+            {frameworkName
+              ? `The ${frameworkName} framework produced no text for the current variable values. Check its blocks.`
+              : "The framework selection logic returned no result for the current variable values. Check the ending configuration."}
           </p>
         </div>
       ) : (
