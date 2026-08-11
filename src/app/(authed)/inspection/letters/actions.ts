@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { CitizenType } from "@/lib/db/enums";
+import type { CitizenType, InspectionLetterStatus } from "@/lib/db/enums";
 import type { LetterGroup } from "@/lib/db/types";
 import { toStorageCitizenId } from "@/lib/citizen-id";
 
@@ -1560,6 +1560,7 @@ type InspectionLetterPatchFields = {
   receiver_citizen_id: string | null;
   notes: string | null;
   fallback_mirror_action_id: string | null;
+  status: InspectionLetterStatus;
 };
 
 export async function patchInspectionLetter(

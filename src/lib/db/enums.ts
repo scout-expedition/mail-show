@@ -606,3 +606,29 @@ export function parseRandomSubset(
   if (!parsed.every((v): v is string => typeof v === "string")) return null;
   return parsed;
 }
+
+export const INSPECTION_LETTER_STATUSES = [
+  "draft",
+  "review_ready",
+  "approved",
+  "needs_edits",
+  "sample",
+] as const;
+export type InspectionLetterStatus = (typeof INSPECTION_LETTER_STATUSES)[number];
+
+export const INSPECTION_LETTER_STATUS_LABELS: Record<InspectionLetterStatus, string> = {
+  draft: "Draft",
+  review_ready: "Review Ready",
+  approved: "Approved",
+  needs_edits: "Needs Edits",
+  sample: "Sample",
+};
+
+/** CSS variable name (without `var(...)`) used to paint the status dot. */
+export const INSPECTION_LETTER_STATUS_COLORS: Record<InspectionLetterStatus, string> = {
+  draft: "var(--muted-foreground)",
+  review_ready: "var(--status-blue)",
+  approved: "var(--success)",
+  needs_edits: "var(--warning)",
+  sample: "var(--status-purple-dim)",
+};
