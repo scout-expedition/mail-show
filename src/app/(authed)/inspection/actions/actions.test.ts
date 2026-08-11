@@ -95,9 +95,13 @@ describe("createActionTemplate", () => {
 describe("patchActionTemplate", () => {
   it("should update only the supplied fields and normalize color", async () => {
     const id = await addActionTemplate(sb, { suffix: "patch", sortOrder: 5 });
+    // Rename to a `__INT_TEST__` name: `action_templates_name_lower_unique`
+    // rejects a second run otherwise, since `cleanupActionTemplates` only
+    // deletes prefixed rows and a bare "Renamed" would survive the suite.
+    const renamed = "__INT_TEST__renamed-patch";
 
     await patchActionTemplate(id, {
-      name: "Renamed",
+      name: renamed,
       color_hex: "abc",
       icon_type: "emoji",
       icon_value: "📮",
@@ -109,7 +113,7 @@ describe("patchActionTemplate", () => {
       .eq("id", id)
       .single();
     expect(data).toMatchObject({
-      name: "Renamed",
+      name: renamed,
       icon_type: "emoji",
       icon_value: "📮",
       color_hex: "#aabbcc",
