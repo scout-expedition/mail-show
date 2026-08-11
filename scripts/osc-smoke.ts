@@ -7,16 +7,9 @@
  * client, and reports which OSC addresses fired.
  *
  * Usage: pnpm tsx scripts/osc-smoke.ts
- * Requires: supabase running locally on http://127.0.0.1:54321.
- *
- * Known limitation — Realtime → OSC translation is NOT exercised here.
- * supabase-js v2.103 fails to open a `postgres_changes` subscription from a
- * pure-Node script against the local stack (channel goes straight to CLOSED
- * even with `realtime.setAuth(jwt)`). The smoke confirms the bridge boots,
- * resolves the active playthrough, runs its timer loop, and sends OSC over
- * UDP — but the actual UPDATE → outbound-address mapping must be verified
- * manually by running `pnpm dev` + `pnpm osc:bridge` and exercising the UI
- * (the plan's verification step #1).
+ * Requires: supabase running locally on http://127.0.0.1:54321, and Node >= 22
+ * (`nvm use`). Supabase Realtime needs a global WebSocket; on Node 20 the
+ * `postgres_changes` channel never leaves `joining` and no outbound OSC fires.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -187,7 +180,7 @@ async function main(): Promise<void> {
   // ---------------------------------------------------------------------------
   const fireAndWait = async (
     description: string,
-    fn: () => Promise<unknown>,
+    fn: () => PromiseLike<unknown>,
     waitMs = 800
   ): Promise<void> => {
     console.log(`[smoke] → ${description}`);

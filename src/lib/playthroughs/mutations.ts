@@ -248,15 +248,44 @@ export async function pausePhase(
   if (error) throw new Error(error.message);
 }
 
-/** Resume a paused phase — clears phase_paused_at; phase_started_at remains. */
+/**
+ * Resume a paused phase — clears phase_paused_at and pushes phase_started_at
+ * forward by the paused duration, so the phase timer excludes paused time.
+ */
 export async function resumePhase(
   client: SupabaseClient,
-  input: { playthroughId: string }
+  input: { playthroughId: string; resumedAt?: string }
 ): Promise<void> {
-  const { playthroughId } = input;
+  const { playthroughId, resumedAt } = input;
+  const { data, error: readError } = await client
+    .from("playthroughs")
+    .select("phase_started_at, phase_paused_at")
+    .eq("id", playthroughId)
+    .maybeSingle();
+  if (readError) throw new Error(readError.message);
+
+  const row = data as {
+    phase_started_at: string | null;
+    phase_paused_at: string | null;
+  } | null;
+
+  const patch: { phase_paused_at: null; phase_started_at?: string } = {
+    phase_paused_at: null,
+  };
+  if (row?.phase_started_at && row.phase_paused_at) {
+    const pausedMs =
+      new Date(resumedAt ?? new Date().toISOString()).getTime() -
+      new Date(row.phase_paused_at).getTime();
+    if (pausedMs > 0) {
+      patch.phase_started_at = new Date(
+        new Date(row.phase_started_at).getTime() + pausedMs
+      ).toISOString();
+    }
+  }
+
   const { error } = await client
     .from("playthroughs")
-    .update({ phase_paused_at: null })
+    .update(patch)
     .eq("id", playthroughId);
   if (error) throw new Error(error.message);
 }

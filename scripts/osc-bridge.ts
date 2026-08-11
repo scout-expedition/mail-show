@@ -604,6 +604,13 @@ function makeUdpPort(opts: {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
+  // Supabase Realtime needs a global WebSocket (Node >= 22). Without it the
+  // postgres_changes channel silently stays in `joining` and nothing is emitted.
+  if (typeof globalThis.WebSocket === "undefined") {
+    throw new Error(
+      `Node ${process.version} has no global WebSocket; Supabase Realtime cannot connect. Run under Node >= 22 (\`nvm use\`).`
+    );
+  }
   const config = loadConfig();
   const bridge = new Bridge(config);
   await bridge.start();
