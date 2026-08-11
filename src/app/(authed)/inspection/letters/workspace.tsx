@@ -4125,10 +4125,6 @@ function LettersWorkspaceInner({
               segments={segments}
               storyline={currentStoryline}
               letterContentId={selectedLetter?.content_id ?? ""}
-              letterView={
-                (letters.find((l) => l.id === letterState.id) ??
-                  selectedLetter) as InspectionLetterView
-              }
               nextGroup={nextGroup}
               nextDayLetters={nextDayLetters}
               allLetters={allLetters}
@@ -4618,7 +4614,6 @@ function LetterActionsCard({
   segments,
   storyline,
   letterContentId,
-  letterView,
   nextGroup,
   nextDayLetters,
   allLetters,
@@ -4651,8 +4646,6 @@ function LetterActionsCard({
   segments: ReportSegmentView[];
   storyline: Storyline | undefined;
   letterContentId: string;
-  /** The parent letter row — used for the status picker. */
-  letterView: InspectionLetterView;
   nextGroup: Pick<LetterGroup, "id" | "storyline_id" | "sequence" | "name"> | null;
   nextDayLetters: InspectionLetterView[];
   allLetters: InspectionLetterView[];
@@ -8297,6 +8290,9 @@ function LetterStatusPicker() {
       <button
         ref={triggerRef}
         type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Letter status"
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground/70"
       >
