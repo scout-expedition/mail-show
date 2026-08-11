@@ -4998,6 +4998,7 @@ export function GraphView({
                     receiver_citizen_id: null,
                     notes: null,
                     fallback_mirror_action_id: null,
+                    status: "draft",
                     updated_at: new Date(0).toISOString(),
                     updated_by: null,
                     effective_day_id: group?.delivery_day_id ?? null,

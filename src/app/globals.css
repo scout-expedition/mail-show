@@ -23,6 +23,8 @@
   --destructive-foreground: #ffffff;
   --success: #22c55e;
   --warning: #eab308;
+  --status-blue: #3b82f6;
+  --status-purple-dim: #a78bfa;
 
   /* Default nation colors; overridable from the DB per row. */
   --nation-epicenter: #c84a4a;

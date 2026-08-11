@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  createContext,
   startTransition,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,12 +41,15 @@ import {
 } from "@/lib/citizen-id";
 import { citizenDisplayName, citizenFullName } from "@/lib/citizen-name";
 import { cn } from "@/lib/utils";
-import type { IconType } from "@/lib/db/enums";
+import type { IconType, InspectionLetterStatus } from "@/lib/db/enums";
 import {
   CITIZEN_HONORIFICS,
   CITIZEN_SUFFIXES,
   NAME_DISPLAY_FORMATS,
   NAME_DISPLAY_FORMAT_LABELS,
+  INSPECTION_LETTER_STATUSES,
+  INSPECTION_LETTER_STATUS_LABELS,
+  INSPECTION_LETTER_STATUS_COLORS,
 } from "@/lib/db/enums";
 import type {
   ActionRow,
@@ -152,10 +157,12 @@ import {
   ArrowDownWideNarrow,
   BookOpen,
   Calendar,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Glasses,
   Hash,
   HelpCircle,
   MailCheck,
@@ -163,9 +170,13 @@ import {
   Mails,
   Megaphone,
   MoreVertical,
+  NotepadTextDashed,
+  PencilRuler,
   Pin,
   Plus,
   Replace,
+  SwatchBook,
+  ThumbsUp,
   Trash2,
 } from "lucide-react";
 import { paletteColor } from "@/lib/endings/color-palette";
@@ -1941,6 +1952,7 @@ function LettersWorkspaceInner({
           receiver_citizen_id: null,
           notes: null,
           fallback_mirror_action_id: null,
+          status: "draft",
           updated_at: new Date().toISOString(),
           updated_by: null,
           effective_day_id: group.delivery_day_id,
@@ -2919,6 +2931,14 @@ function LettersWorkspaceInner({
       </div>
       )}
 
+      <LetterStatusProvider
+        letterId={letterState?.id ?? null}
+        value={
+          letterState
+            ? letters.find((l) => l.id === letterState.id)?.status ?? null
+            : null
+        }
+      >
       <div className="relative overflow-hidden">
         <div
           className={cn(
@@ -3386,6 +3406,7 @@ function LettersWorkspaceInner({
                                           : "hover:bg-accent/15"
                                       )}
                                     >
+                                      <StatusDot status={m.status} className="shrink-0" />
                                       <button
                                         type="button"
                                         onClick={() => selectLetter(m.id)}
@@ -3619,6 +3640,7 @@ function LettersWorkspaceInner({
                                 ⋮⋮
                               </span>
                             ) : null}
+                            <StatusDot status={l.status} className="shrink-0" />
                             <button
                               type="button"
                               onClick={() => selectLetter(l.id)}
@@ -4103,6 +4125,10 @@ function LettersWorkspaceInner({
               segments={segments}
               storyline={currentStoryline}
               letterContentId={selectedLetter?.content_id ?? ""}
+              letterView={
+                (letters.find((l) => l.id === letterState.id) ??
+                  selectedLetter) as InspectionLetterView
+              }
               nextGroup={nextGroup}
               nextDayLetters={nextDayLetters}
               allLetters={allLetters}
@@ -4163,6 +4189,7 @@ function LettersWorkspaceInner({
         </div>
         </div>
       </div>
+      </LetterStatusProvider>
 
       {heroDialogRole ? (
         <CitizenDialog
@@ -4348,6 +4375,7 @@ function LetterFieldsCard({
         title="Inspection Letter"
         icon={<MailOpen size={14} aria-hidden className="text-muted-foreground/70" />}
         showSaved
+        statusPicker={<LetterStatusPicker />}
         menu={
           <OverflowMenu
             items={[
@@ -4590,6 +4618,7 @@ function LetterActionsCard({
   segments,
   storyline,
   letterContentId,
+  letterView,
   nextGroup,
   nextDayLetters,
   allLetters,
@@ -4622,6 +4651,8 @@ function LetterActionsCard({
   segments: ReportSegmentView[];
   storyline: Storyline | undefined;
   letterContentId: string;
+  /** The parent letter row — used for the status picker. */
+  letterView: InspectionLetterView;
   nextGroup: Pick<LetterGroup, "id" | "storyline_id" | "sequence" | "name"> | null;
   nextDayLetters: InspectionLetterView[];
   allLetters: InspectionLetterView[];
@@ -4669,6 +4700,7 @@ function LetterActionsCard({
     wasActiveRef.current = active;
   }, [active]);
 
+
   return (
     <div
       ref={panelRef}
@@ -4685,6 +4717,7 @@ function LetterActionsCard({
           />
         }
         showSaved
+        statusPicker={<LetterStatusPicker />}
       />
       <div className="p-4">
       <div className="mb-3 flex items-center gap-2">
@@ -8134,6 +8167,187 @@ function BreadcrumbPill({
   );
 }
 
+/** 6px status indicator. Filled circle for most statuses; Sample renders as
+ *  a dotted gray outline ring (no fill) to flag legacy/placeholder content. */
+function StatusDot({ status, className }: { status: InspectionLetterStatus; className?: string }) {
+  if (status === "sample") {
+    return (
+      <svg
+        aria-hidden
+        viewBox="0 0 8 8"
+        className={cn("inline-block size-2 shrink-0", className)}
+      >
+        <circle
+          cx="4"
+          cy="4"
+          r="3"
+          fill="none"
+          stroke="var(--muted-foreground)"
+          strokeWidth="1"
+          strokeDasharray="0.9 0.9"
+        />
+      </svg>
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className={cn("inline-block size-1.5 rounded-full shrink-0", className)}
+      style={{ backgroundColor: INSPECTION_LETTER_STATUS_COLORS[status] }}
+    />
+  );
+}
+
+const INSPECTION_LETTER_STATUS_ICONS: Record<
+  InspectionLetterStatus,
+  React.ComponentType<{ size?: number; className?: string; "aria-hidden"?: boolean }>
+> = {
+  draft: NotepadTextDashed,
+  review_ready: Glasses,
+  approved: ThumbsUp,
+  needs_edits: PencilRuler,
+  sample: SwatchBook,
+};
+
+// Shared status field, lifted above the two panels so a pick in either
+// picker updates BOTH triggers instantly (no realtime round-trip).
+const LetterStatusContext = createContext<{
+  value: InspectionLetterStatus;
+  set: (next: InspectionLetterStatus) => void;
+} | null>(null);
+
+function LetterStatusProvider({
+  letterId,
+  value,
+  children,
+}: {
+  letterId: string | null;
+  value: InspectionLetterStatus | null;
+  children: React.ReactNode;
+}) {
+  if (letterId === null || value === null) return <>{children}</>;
+  return (
+    <LetterStatusProviderActive key={letterId} letterId={letterId} value={value}>
+      {children}
+    </LetterStatusProviderActive>
+  );
+}
+
+function LetterStatusProviderActive({
+  letterId,
+  value,
+  children,
+}: {
+  letterId: string;
+  value: InspectionLetterStatus;
+  children: React.ReactNode;
+}) {
+  const field = useInstantField<InspectionLetterStatus>({
+    value,
+    debounceMs: 0,
+    onCommit: async (next) => {
+      await patchInspectionLetter(letterId, { status: next });
+    },
+  });
+  const ctx = useMemo(
+    () => ({ value: field.value, set: field.set }),
+    [field.value, field.set]
+  );
+  return (
+    <LetterStatusContext.Provider value={ctx}>
+      {children}
+    </LetterStatusContext.Provider>
+  );
+}
+
+/**
+ * Borderless button that shows the current status (dot + label) and opens a
+ * flat popover menu to pick one of the 5 statuses. Reads/writes the shared
+ * status field from LetterStatusContext, so the two header pickers stay in
+ * lockstep without waiting for realtime fan-out.
+ */
+function LetterStatusPicker() {
+  const ctx = useContext(LetterStatusContext);
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { triggerRef, menuRef, pos } = useMenuPosition<HTMLButtonElement>({
+    open,
+    align: "left",
+    preferredPlacement: "down",
+  });
+
+  useEffect(() => {
+    function onDoc(e: MouseEvent) {
+      if (!containerRef.current) return;
+      const target = e.target as Node;
+      if (containerRef.current.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [menuRef]);
+
+  if (!ctx) return null;
+  const value = ctx.value;
+  const onChange = ctx.set;
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground/70"
+      >
+        <StatusDot status={value} />
+        <span>{INSPECTION_LETTER_STATUS_LABELS[value]}</span>
+      </button>
+      {open
+        ? createPortal(
+            <div
+              ref={menuRef}
+              role="menu"
+              className="fixed z-50 w-max overflow-hidden rounded-md border border-border bg-popover shadow-md"
+              style={{
+                top: pos?.top ?? -9999,
+                left: pos?.left ?? -9999,
+                visibility: pos ? "visible" : "hidden",
+              }}
+            >
+              {INSPECTION_LETTER_STATUSES.map((s) => {
+                const Icon = INSPECTION_LETTER_STATUS_ICONS[s];
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onChange(s);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-[10px] uppercase tracking-widest transition-colors hover:bg-accent/40",
+                      s === value ? "bg-white/[0.06] text-foreground" : "text-muted-foreground"
+                    )}
+                  >
+                    <StatusDot status={s} />
+                    <Icon size={12} aria-hidden className="shrink-0 text-muted-foreground" />
+                    <span className="flex-1">{INSPECTION_LETTER_STATUS_LABELS[s]}</span>
+                    {s === value ? (
+                      <Check size={10} aria-hidden className="shrink-0 text-muted-foreground" />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>,
+            document.body
+          )
+        : null}
+    </div>
+  );
+}
+
 /**
  * Section header bar at the top of a panel card. Matches the style of
  * the inline list headers (e.g. "Letters (N)"). Uppercase mono label on
@@ -8144,6 +8358,7 @@ function PanelHeader({
   icon,
   dirty,
   showSaved,
+  statusPicker,
   saveRevert,
   menu,
 }: {
@@ -8151,6 +8366,8 @@ function PanelHeader({
   icon?: ReactNode;
   dirty?: boolean;
   showSaved?: boolean;
+  /** Optional status picker rendered after the dirty/saved indicator. */
+  statusPicker?: React.ReactNode;
   /** Optional Save / Revert pair; renders between the dirty indicator
    *  and the overflow menu. Hidden when no SaveRevert is supplied. */
   saveRevert?: React.ReactNode;
@@ -8172,6 +8389,12 @@ function PanelHeader({
             Saved
           </span>
         ) : null}
+        {statusPicker && (
+          <>
+            <span aria-hidden className="text-muted-foreground/40">|</span>
+            {statusPicker}
+          </>
+        )}
         {saveRevert}
         {menu}
       </div>
