@@ -178,15 +178,6 @@ function PlayModeBody({
     if (alreadyThere) return;
 
     const furthestDay = days.find((d) => d.id === playthrough.furthest_day_id);
-    const reachable =
-      !furthestDay ||
-      !playthrough.furthest_phase ||
-      !isBeforeFurthest(
-        targetDayNum,
-        phaseParam,
-        furthestDay.number,
-        playthrough.furthest_phase
-      ) === false;
 
     // Target must be at or before furthest to be reachable
     const targetBeforeOrAtFurthest =
@@ -265,7 +256,6 @@ function PlayModeBody({
             currentDay={currentDay}
             vars={vars}
             days={days}
-            phaseLogs={phaseLogs}
             atPastPhase={atPastPhase}
             sortingPhaseData={sortingPhaseData}
             inspectionPhaseData={inspectionPhaseData}
@@ -286,7 +276,6 @@ function PhaseContent({
   currentDay,
   vars,
   days,
-  phaseLogs,
   atPastPhase,
   sortingPhaseData,
   inspectionPhaseData,
@@ -295,7 +284,6 @@ function PhaseContent({
   currentDay: Day | null;
   vars: PlaythroughVariables | null;
   days: Day[];
-  phaseLogs: PlaythroughPhaseLog[];
   atPastPhase: boolean;
   sortingPhaseData: SortingPhaseData;
   inspectionPhaseData: InspectionPhaseData;

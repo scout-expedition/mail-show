@@ -108,7 +108,6 @@ export function PhaseNav({
         disabled={!canGoBack || pending}
         onClick={() => prev && navigate(prev.dayId, prev.phase)}
         playthrough={playthrough}
-        currentDay={currentDay}
         days={days}
         phaseLogs={phaseLogs}
         onJump={navigate}
@@ -118,7 +117,6 @@ export function PhaseNav({
         disabled={!canGoForward || pending}
         onClick={() => next && navigate(next.dayId, next.phase)}
         playthrough={playthrough}
-        currentDay={currentDay}
         days={days}
         phaseLogs={phaseLogs}
         onJump={navigate}
@@ -136,7 +134,6 @@ function NavButton({
   disabled,
   onClick,
   playthrough,
-  currentDay,
   days,
   phaseLogs,
   onJump,
@@ -145,7 +142,6 @@ function NavButton({
   disabled: boolean;
   onClick: () => void;
   playthrough: Playthrough;
-  currentDay: Day;
   days: Day[];
   phaseLogs: PlaythroughPhaseLog[];
   onJump: (dayId: string, phase: Phase) => void;

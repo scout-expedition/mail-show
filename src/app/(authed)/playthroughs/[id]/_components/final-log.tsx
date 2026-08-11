@@ -1,6 +1,7 @@
 "use client";
 
 import { PHASE_LABELS, type Phase } from "@/lib/db/enums";
+import { gameElapsedMs } from "@/lib/playthrough/timer";
 import { VARIABLE_LABELS } from "@/lib/playthrough/variables";
 import type {
   ActionRow,
@@ -58,13 +59,10 @@ export function FinalLog({
   const templateById = new Map(templates.map((t) => [t.id, t]));
   const actionById = new Map(actions.map((a) => [a.id, a]));
 
-  // Total elapsed from game clock.
-  const totalElapsed =
-    playthrough.started_at != null
-      ? Date.now() -
-        new Date(playthrough.started_at).getTime() -
-        playthrough.total_paused_ms
-      : 0;
+  // Total elapsed from the game clock. `endPlaythrough` pauses the clock
+  // before marking the run ended, so the value is frozen at `paused_at` and
+  // `gameElapsedMs` never reads its `nowMs` argument here.
+  const totalElapsed = gameElapsedMs(playthrough, 0);
 
   // Group phase logs by day.
   const logsByDay = new Map<string, PlaythroughPhaseLog[]>();
