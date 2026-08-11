@@ -60,7 +60,14 @@ export async function setActivePlaythrough(formData: FormData) {
 
 export async function clearActivePlaythrough() {
   const supabase = await createSupabaseServerClient();
-  await supabase.from("playthroughs").update({ is_active: false });
+  // Filtered on purpose: PostgREST rejects an unqualified UPDATE, so the
+  // filterless version silently cleared nothing. `is_active = true` is
+  // both a valid filter and exactly the row set to clear.
+  const { error } = await supabase
+    .from("playthroughs")
+    .update({ is_active: false })
+    .eq("is_active", true);
+  if (error) throw new Error(error.message);
   revalidatePath("/playthroughs");
   revalidatePath("/");
 }

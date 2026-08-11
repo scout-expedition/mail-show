@@ -190,14 +190,33 @@ describe("setActivePlaythrough", () => {
 });
 
 describe("clearActivePlaythrough", () => {
-  it("should revalidate both /playthroughs and /", async () => {
-    // The action's update has no row-filter; the revalidatePath calls are the
-    // observable contract. Assert those without coupling to the
-    // unfiltered-update side-effect.
+  it("should deactivate the active playthrough and revalidate", async () => {
+    const id = await addPlaythrough(sb, { suffix: "clear-active" });
+    await sb.from("playthroughs").update({ is_active: true }).eq("id", id);
+
     await clearActivePlaythrough();
 
+    const { data } = await sb
+      .from("playthroughs")
+      .select("is_active")
+      .eq("id", id)
+      .single();
+    expect(data?.is_active).toBe(false);
     expect(revalidatePath).toHaveBeenCalledWith("/playthroughs");
     expect(revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  it("should be a no-op when nothing is active", async () => {
+    const id = await addPlaythrough(sb, { suffix: "clear-none" });
+
+    await clearActivePlaythrough();
+
+    const { data } = await sb
+      .from("playthroughs")
+      .select("is_active")
+      .eq("id", id)
+      .single();
+    expect(data?.is_active).toBe(false);
   });
 });
 
