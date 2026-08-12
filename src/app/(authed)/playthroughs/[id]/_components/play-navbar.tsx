@@ -3,22 +3,20 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { VariableHud } from "@/components/variable-hud";
 import { AvatarStack } from "@/lib/realtime/avatar-stack";
 import { usePresenceContext } from "@/lib/realtime/presence-context";
-import { PHASE_LABELS } from "@/lib/db/enums";
 import type { Day, Playthrough, PlaythroughVariables } from "@/lib/db/types";
 import { GameTimer } from "./game-timer";
 import { PlayMenu } from "./play-menu";
 
-/** Top bar that replaces the planner's left nav inside play mode. Hosts
- *  exit-to-list, name + active badge, current day + phase, the variable
- *  HUD, the realtime AvatarStack, and the admin menu. The GameTimer
- *  slot lands in Track A. */
+/** Top bar that replaces the planner's left nav inside play mode. Left:
+ *  exit-to-list + name + active badge. Center: the day/phase nav cluster
+ *  (`phaseNav`, built by `<PhaseNav>`) plus the game clock — absolutely
+ *  centered so neither side's width pushes it off-center. Right: the
+ *  realtime AvatarStack and the admin menu. No live variable HUD here —
+ *  impacts are an End-of-Day reveal instead. */
 export function PlayNavbar({
   playthrough,
-  currentDay,
-  vars,
   phaseNav,
 }: {
   playthrough: Playthrough;
@@ -27,16 +25,9 @@ export function PlayNavbar({
   phaseNav?: React.ReactNode;
 }) {
   const { peers, selfPeer } = usePresenceContext();
-  const hudVars = vars
-    ? (() => {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { playthrough_id: _, ...rest } = vars;
-        return rest;
-      })()
-    : undefined;
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-background/80 px-4 backdrop-blur">
+    <header className="relative flex h-14 shrink-0 items-center gap-4 border-b border-border bg-background/80 px-4 backdrop-blur">
       <Link
         href="/playthroughs"
         aria-label="Exit play mode"
@@ -48,23 +39,15 @@ export function PlayNavbar({
         <span className="font-medium">{playthrough.name}</span>
         {playthrough.is_active ? <Badge variant="success">active</Badge> : null}
       </div>
-      <div className="flex items-center gap-2 text-sm">
-        {currentDay ? (
-          <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs">
-            {currentDay.identifier}
-          </span>
-        ) : null}
-        <span className="text-muted-foreground">
-          {PHASE_LABELS[playthrough.current_phase]}
-        </span>
-      </div>
-      {phaseNav}
-      <GameTimer playthrough={playthrough} />
+
+      {phaseNav ? (
+        <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-3">
+          {phaseNav}
+          <GameTimer playthrough={playthrough} />
+        </div>
+      ) : null}
+
       <div className="ml-auto flex items-center gap-3">
-        <VariableHud
-          vars={hudVars}
-          playthroughName={playthrough.name}
-        />
         {peers.length > 0 || selfPeer ? (
           <AvatarStack peers={peers} self={selfPeer} popupAlign="right" />
         ) : null}

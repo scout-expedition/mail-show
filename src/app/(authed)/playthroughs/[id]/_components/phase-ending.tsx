@@ -1,16 +1,21 @@
 "use client";
 
-import type { PlaythroughVariables } from "@/lib/db/types";
+import type { Nation, PlaythroughVariables } from "@/lib/db/types";
 import { VARIABLE_LABELS } from "@/lib/playthrough/variables";
+import { VariableIcon } from "./phase-end-of-day";
 
 export function PhaseEnding({
   frameworkName,
   paragraphs,
   vars,
+  nations,
 }: {
   frameworkName: string | null;
   paragraphs: string[];
   vars: PlaythroughVariables | null;
+  /** Nation rows for nation-affinity icon/color. Optional — falls back to
+   *  label-only tiles when absent. */
+  nations?: Nation[];
 }) {
   const noMatch = paragraphs.length === 0;
 
@@ -78,7 +83,8 @@ export function PhaseEnding({
                   key={key}
                   className="flex flex-col gap-0.5 rounded-md border border-border bg-card px-3 py-2"
                 >
-                  <span className="font-mono text-[10px] text-muted-foreground truncate">
+                  <span className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground truncate">
+                    <VariableIcon variableKey={key} nations={nations} />
                     {label}
                   </span>
                   <span

@@ -7,11 +7,13 @@ import type {
   ActionRow,
   ActionTemplate,
   Day,
+  Nation,
   Playthrough,
   PlaythroughActionChoice,
   PlaythroughPhaseLog,
   PlaythroughVariables,
 } from "@/lib/db/types";
+import { VariableIcon } from "./phase-end-of-day";
 
 function formatMs(ms: number): string {
   const totalSeconds = Math.floor(Math.abs(ms) / 1000);
@@ -44,6 +46,7 @@ export function FinalLog({
   templates,
   firedSegments,
   frameworkName,
+  nations,
 }: {
   playthrough: Playthrough;
   days: Day[];
@@ -54,6 +57,9 @@ export function FinalLog({
   templates: ActionTemplate[];
   firedSegments: FiredSegment[];
   frameworkName: string | null;
+  /** Nation rows for nation-affinity icon/color. Optional — falls back to
+   *  label-only tiles/headers when absent. */
+  nations?: Nation[];
 }) {
   const dayById = new Map(days.map((d) => [d.id, d]));
   const templateById = new Map(templates.map((t) => [t.id, t]));
@@ -200,9 +206,15 @@ export function FinalLog({
                   ).map((col) => (
                     <th
                       key={col}
-                      className="py-1 px-1 font-medium font-mono text-[9px] text-center"
+                      className="py-1 px-1 font-medium text-center"
+                      title={VARIABLE_LABELS[col]}
                     >
-                      {VARIABLE_LABELS[col]?.slice(0, 4)}
+                      <span className="flex flex-col items-center gap-0.5">
+                        <VariableIcon variableKey={col} nations={nations} />
+                        <span className="font-mono text-[9px]">
+                          {VARIABLE_LABELS[col]?.slice(0, 4)}
+                        </span>
+                      </span>
                     </th>
                   ))}
                 </tr>
@@ -286,7 +298,8 @@ export function FinalLog({
                 key={key}
                 className="flex flex-col gap-0.5 rounded-md border border-border px-2 py-1.5"
               >
-                <span className="font-mono text-[9px] text-muted-foreground truncate">
+                <span className="flex items-center gap-1 font-mono text-[9px] text-muted-foreground truncate">
+                  <VariableIcon variableKey={key} nations={nations} />
                   {VARIABLE_LABELS[key]}
                 </span>
                 <span

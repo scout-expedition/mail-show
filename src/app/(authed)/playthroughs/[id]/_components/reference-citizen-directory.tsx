@@ -89,7 +89,9 @@ export function ReferenceCitizenDirectory() {
             {c.first_name} {c.last_name}
           </span>
           {c.city_code ? (
-            <span className="shrink-0 text-muted-foreground">{c.city_code}</span>
+            <span className="min-w-[4.5rem] shrink-0 whitespace-nowrap text-muted-foreground">
+              {c.city_code}
+            </span>
           ) : null}
         </li>
       ))}

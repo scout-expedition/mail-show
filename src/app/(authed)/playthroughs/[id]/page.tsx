@@ -2,10 +2,12 @@ import { notFound } from "next/navigation";
 import { profileFromMetadata } from "@/lib/auth/profile";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { evaluatePlaythroughEnding } from "@/lib/playthrough/ending-inputs";
+import { activeRulesForDay } from "@/lib/playthrough/sorting-rules";
 import type {
   ActionRow,
   ActionTemplate,
   Day,
+  Nation,
   Playthrough,
   PlaythroughActionChoice,
   PlaythroughDeliveredLetter,
@@ -33,10 +35,20 @@ export default async function PlaythroughDetail({
   if (!pData) notFound();
   const playthrough = pData as Playthrough;
 
-  // Fan out the per-phase data loaders. Each phase only consumes its own
-  // slice; the shell's <PhaseContent> picks based on current_phase. Loading
-  // them all keeps the route a single round-trip (Promise.all) instead of
-  // round-tripping per phase change.
+  // One wave, deliberately. Each round-trip to the remote Supabase costs
+  // ~160 ms from a dev machine, so the route's latency tracks the number of
+  // *sequential* waves far more than the payload — `actions` is 40 rows and
+  // `action_templates` 7 today, and scoping them behind a second wave keyed on
+  // the delivered-letter ids measured strictly worse than reading them whole.
+  //
+  // ponytail: revisit when `actions` reaches the thousands — the fix then is a
+  // view or RPC returning delivered letters joined to their actions in one
+  // call, NOT a second wave.
+  //
+  // Loading is unconditional rather than per-phase: back/forward navigation
+  // renders historical phases, the reference panel shows sorting rules from any
+  // phase, and the final log reads every phase at once, so gating by
+  // `current_phase` would starve those surfaces.
   const [
     { data: dayData },
     { data: varsData },
@@ -50,6 +62,7 @@ export default async function PlaythroughDetail({
     { data: choicesData },
     { data: allDaysData },
     { data: phaseLogsData },
+    { data: nationsData },
   ] = await Promise.all([
     playthrough.current_day_id
       ? supabase
@@ -90,20 +103,22 @@ export default async function PlaythroughDetail({
       .eq("playthrough_id", id)
       .is("superseded_at", null)
       .order("entered_at"),
+    supabase.from("nations").select("*").order("sort_order"),
   ]);
 
   const currentDay = (dayData as Day | null) ?? null;
   const vars = (varsData as PlaythroughVariables | null) ?? null;
   const mapImageUrl = (refData?.map_image_url as string | null) ?? null;
   const allDays = (allDaysData ?? []) as Day[];
+  const nations = (nationsData ?? []) as Nation[];
   const phaseLogs = (phaseLogsData ?? []) as PlaythroughPhaseLog[];
 
   // ---- Sorting phase data: filter rules active for the current day ----
+  // `allDays` already carries every day number, so the active-rule window is
+  // resolved in memory instead of a second round-trip.
   const allRules = (rulesData ?? []) as SortingRule[];
   const allConditions = (conditionsData ?? []) as SortingRuleCondition[];
-  const activeRules = currentDay
-    ? await filterActiveRulesForDay(supabase, allRules, currentDay)
-    : [];
+  const activeRules = activeRulesForDay(allRules, currentDay, allDays);
   const conditionsByRule: Record<string, SortingRuleCondition[]> = {};
   for (const c of allConditions) {
     (conditionsByRule[c.rule_id] ??= []).push(c);
@@ -111,10 +126,13 @@ export default async function PlaythroughDetail({
 
   // ---- Inspection phase data: enrich delivered letters with fallback info ----
   const delivered = (deliveredData ?? []) as PlaythroughDeliveredLetter[];
-  const allActions = (actionsData ?? []) as ActionRow[];
   const templates = (templatesData ?? []) as ActionTemplate[];
   const storylines = (storylinesData ?? []) as Storyline[];
   const choices = (choicesData ?? []) as PlaythroughActionChoice[];
+
+  const allActions = (actionsData ?? []) as ActionRow[];
+  const actionsById = new Map(allActions.map((a) => [a.id, a]));
+
 
   const templatesById = new Map(templates.map((t) => [t.id, t]));
   const actionsByLetter: Record<string, ActionRow[]> = {};
@@ -142,6 +160,19 @@ export default async function PlaythroughDetail({
       fallback_action_icon_value: fallbackTpl?.icon_value ?? null,
     };
   });
+
+  // The current day's inspection choices, resolved to their actions — the
+  // End of Day screen shows this round's delta beside the running total.
+  // No extra query: both sides are already loaded.
+  const currentDayLetterIds = new Set(
+    delivered
+      .filter((l) => l.effective_day_id === currentDay?.id)
+      .map((l) => l.id)
+  );
+  const dayActions = choices
+    .filter((c) => currentDayLetterIds.has(c.inspection_letter_id))
+    .map((c) => actionsById.get(c.chosen_action_id))
+    .filter((a): a is ActionRow => a != null);
 
   const user = me.user;
   const profile = user ? profileFromMetadata(user.user_metadata) : null;
@@ -221,6 +252,8 @@ export default async function PlaythroughDetail({
         chosenActionByLetter,
       }}
       endingData={endingData}
+      nations={nations}
+      dayActions={dayActions}
       currentUserId={user?.id}
       currentEmail={user?.email ?? undefined}
       currentProfile={
@@ -237,41 +270,3 @@ export default async function PlaythroughDetail({
   );
 }
 
-/** A sorting rule is active on `day` when:
- *  - `day_implemented_id` is null OR its day.number ≤ current.number, AND
- *  - `day_cancelled_id` is null OR its day.number > current.number.
- *  Resolves the two referenced days in one round-trip and filters in JS. */
-async function filterActiveRulesForDay(
-  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
-  rules: SortingRule[],
-  currentDay: Day
-): Promise<SortingRule[]> {
-  const refIds = new Set<string>();
-  for (const r of rules) {
-    if (r.day_implemented_id) refIds.add(r.day_implemented_id);
-    if (r.day_cancelled_id) refIds.add(r.day_cancelled_id);
-  }
-  if (refIds.size === 0) {
-    return rules.filter((r) => r.day_implemented_id === null);
-  }
-  const { data } = await supabase
-    .from("days")
-    .select("id, number")
-    .in("id", [...refIds]);
-  const dayNumberById = new Map(
-    (data ?? []).map((d) => [d.id as string, d.number as number])
-  );
-  return rules.filter((r) => {
-    const implementedNum = r.day_implemented_id
-      ? dayNumberById.get(r.day_implemented_id)
-      : null;
-    const cancelledNum = r.day_cancelled_id
-      ? dayNumberById.get(r.day_cancelled_id)
-      : null;
-    const implementedOk =
-      implementedNum == null ? false : implementedNum <= currentDay.number;
-    const notCancelled =
-      cancelledNum == null || cancelledNum > currentDay.number;
-    return implementedOk && notCancelled;
-  });
-}

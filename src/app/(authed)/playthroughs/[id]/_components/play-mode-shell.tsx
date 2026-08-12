@@ -9,6 +9,7 @@ import { usePlaythroughSync } from "@/lib/playthrough/use-playthrough-sync";
 import { PHASES, type Phase } from "@/lib/db/enums";
 import type {
   ActionRow,
+  Nation,
   ActionTemplate,
   Day,
   Playthrough,
@@ -26,7 +27,6 @@ import { PhaseEnding } from "./phase-ending";
 import { PhaseInspection, type DeliveredLetterWithFallback } from "./phase-inspection";
 import { PhaseNav } from "./phase-nav";
 import { PhaseSorting } from "./phase-sorting";
-import { PhaseTimer } from "./phase-timer";
 import { PhaseTopOfDay } from "./phase-top-of-day";
 import { PlayNavbar } from "./play-navbar";
 import { ReferencePanel } from "./reference-panel";
@@ -66,6 +66,8 @@ export function PlayModeShell({
   sortingPhaseData,
   inspectionPhaseData,
   endingData,
+  nations,
+  dayActions,
   currentUserId,
   currentEmail,
   currentProfile,
@@ -79,6 +81,11 @@ export function PlayModeShell({
   sortingPhaseData: SortingPhaseData;
   inspectionPhaseData: InspectionPhaseData;
   endingData: EndingData | null;
+  /** Nation rows, for canonical affinity icons + colors. */
+  nations: Nation[];
+  /** Actions chosen during the CURRENT day's inspection — the End of Day
+   *  delta. Empty until choices exist for the day. */
+  dayActions: ActionRow[];
   currentUserId?: string;
   currentEmail?: string;
   currentProfile?: PresenceProfile | null;
@@ -107,6 +114,8 @@ export function PlayModeShell({
         sortingPhaseData={sortingPhaseData}
         inspectionPhaseData={inspectionPhaseData}
         endingData={endingData}
+        nations={nations}
+        dayActions={dayActions}
       />
     </WorkspacePresenceProvider>
   );
@@ -144,6 +153,8 @@ function PlayModeBody({
   sortingPhaseData,
   inspectionPhaseData,
   endingData,
+  nations,
+  dayActions,
 }: {
   playthrough: Playthrough;
   currentDay: Day | null;
@@ -154,6 +165,8 @@ function PlayModeBody({
   sortingPhaseData: SortingPhaseData;
   inspectionPhaseData: InspectionPhaseData;
   endingData: EndingData | null;
+  nations: Nation[];
+  dayActions: ActionRow[];
 }) {
   usePlaythroughSync(playthrough.id);
 
@@ -237,6 +250,7 @@ function PlayModeBody({
               frameworkName={endingData.frameworkName}
               paragraphs={endingData.paragraphs}
               vars={vars}
+              nations={nations}
             />
             <FinalLog
               playthrough={playthrough}
@@ -248,6 +262,7 @@ function PlayModeBody({
               templates={endingData.templates}
               firedSegments={endingData.firedSegments}
               frameworkName={endingData.frameworkName}
+              nations={nations}
             />
           </div>
         ) : (
@@ -259,10 +274,19 @@ function PlayModeBody({
             atPastPhase={atPastPhase}
             sortingPhaseData={sortingPhaseData}
             inspectionPhaseData={inspectionPhaseData}
+            nations={nations}
+            dayActions={dayActions}
           />
         )}
       </main>
-      <ReferencePanel mapImageUrl={mapImageUrl} />
+      {/* The reference panel is reachable from every phase, so it gets the
+          current day's active sorting rules regardless of which phase is on
+          screen. */}
+      <ReferencePanel
+        mapImageUrl={mapImageUrl}
+        activeSortingRules={sortingPhaseData.rules}
+        sortingConditionsByRule={sortingPhaseData.conditionsByRule}
+      />
     </div>
   );
 }
@@ -279,6 +303,8 @@ function PhaseContent({
   atPastPhase,
   sortingPhaseData,
   inspectionPhaseData,
+  nations,
+  dayActions,
 }: {
   playthrough: Playthrough;
   currentDay: Day | null;
@@ -287,6 +313,8 @@ function PhaseContent({
   atPastPhase: boolean;
   sortingPhaseData: SortingPhaseData;
   inspectionPhaseData: InspectionPhaseData;
+  nations: Nation[];
+  dayActions: ActionRow[];
 }) {
   // Pre-game state: no current day, or `started` is false.
   if (!playthrough.started || !currentDay) {
@@ -323,13 +351,6 @@ function PhaseContent({
             day={currentDay}
             rules={sortingPhaseData.rules}
             conditionsByRule={sortingPhaseData.conditionsByRule}
-            phaseTimer={
-              <PhaseTimer
-                playthrough={playthrough}
-                currentDay={currentDay}
-                disabled={atPastPhase}
-              />
-            }
           />
           {advanceButton ? (
             <div className="flex justify-end">{advanceButton}</div>
@@ -347,13 +368,6 @@ function PhaseContent({
             templates={inspectionPhaseData.templates}
             chosenActionByLetter={inspectionPhaseData.chosenActionByLetter}
             storylines={inspectionPhaseData.storylines}
-            phaseTimer={
-              <PhaseTimer
-                playthrough={playthrough}
-                currentDay={currentDay}
-                disabled={atPastPhase}
-              />
-            }
           />
           {advanceButton ? (
             <div className="flex justify-end">{advanceButton}</div>
@@ -369,6 +383,8 @@ function PhaseContent({
           vars={vars}
           hideAdvance={atPastPhase}
           isFinalDay={currentDay.number === maxDayNum}
+          nations={nations}
+          dayActions={dayActions}
         />
       );
     }

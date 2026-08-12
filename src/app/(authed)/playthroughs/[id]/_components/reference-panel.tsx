@@ -3,16 +3,30 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { SortingRule, SortingRuleCondition } from "@/lib/db/types";
 import { ReferenceCityList } from "./reference-city-list";
 import { ReferenceCitizenDirectory } from "./reference-citizen-directory";
 import { ReferenceMapPopup } from "./reference-map-popup";
+import { RuleList } from "./rule-list";
 
-type Tab = "map" | "cities" | "citizens";
+type Tab = "map" | "cities" | "citizens" | "rules";
 
-/** Fixed bottom-left book-icon button that opens a popover with three tabs:
- *  Map, City List, and Citizen Directory. Uses the same click-outside + Escape
- *  pattern as `<PlayMenu>`. */
-export function ReferencePanel({ mapImageUrl }: { mapImageUrl: string | null }) {
+/** Fixed bottom-left book-icon button that opens a popover with four tabs:
+ *  Map, City List, Citizen Directory, and Sorting Rules. Uses the same
+ *  click-outside + Escape pattern as `<PlayMenu>`. */
+export function ReferencePanel({
+  mapImageUrl,
+  activeSortingRules = [],
+  sortingConditionsByRule = {},
+}: {
+  mapImageUrl: string | null;
+  /** Active sorting rules for the current day, in sort_order. Optional so
+   *  callers that haven't wired this yet still render (empty "Sorting Rules"
+   *  tab). */
+  activeSortingRules?: SortingRule[];
+  /** Map of rule_id → ordered conditions, for `activeSortingRules`. */
+  sortingConditionsByRule?: Record<string, SortingRuleCondition[]>;
+}) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("map");
   const [mapOpen, setMapOpen] = useState(false);
@@ -42,6 +56,7 @@ export function ReferencePanel({ mapImageUrl }: { mapImageUrl: string | null }) 
     { id: "map", label: "Map" },
     { id: "cities", label: "City List" },
     { id: "citizens", label: "Citizen Directory" },
+    { id: "rules", label: "Sorting Rules" },
   ];
 
   return (
@@ -67,17 +82,17 @@ export function ReferencePanel({ mapImageUrl }: { mapImageUrl: string | null }) 
             ref={popRef}
             role="dialog"
             aria-label="Reference panel"
-            className="absolute bottom-full left-0 mb-2 w-80 rounded-md border border-border bg-popover shadow-xl"
+            className="absolute bottom-full left-0 mb-2 flex max-h-[70vh] w-[min(680px,calc(100vw-2.5rem))] flex-col rounded-md border border-border bg-popover shadow-xl"
           >
             {/* Tab bar */}
-            <div className="flex border-b border-border">
+            <div className="flex shrink-0 border-b border-border">
               {tabs.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "flex-1 px-2 py-2 text-xs font-medium transition-colors",
+                    "flex-1 whitespace-nowrap px-2 py-2 text-xs font-medium transition-colors",
                     activeTab === tab.id
                       ? "border-b-2 border-primary text-foreground"
                       : "text-muted-foreground hover:text-foreground"
@@ -89,7 +104,7 @@ export function ReferencePanel({ mapImageUrl }: { mapImageUrl: string | null }) 
             </div>
 
             {/* Tab content */}
-            <div className="max-h-96 overflow-y-auto p-3">
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {activeTab === "map" ? (
                 <div className="flex flex-col gap-2">
                   {mapImageUrl ? (
@@ -119,8 +134,14 @@ export function ReferencePanel({ mapImageUrl }: { mapImageUrl: string | null }) 
                 </div>
               ) : activeTab === "cities" ? (
                 <ReferenceCityList />
-              ) : (
+              ) : activeTab === "citizens" ? (
                 <ReferenceCitizenDirectory />
+              ) : (
+                <RuleList
+                  rules={activeSortingRules}
+                  conditionsByRule={sortingConditionsByRule}
+                  emptyMessage="No active sorting rules for the current day."
+                />
               )}
             </div>
           </div>

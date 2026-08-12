@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { PHASES, PHASE_LABELS, type Phase } from "@/lib/db/enums";
 import { cn } from "@/lib/utils";
 import type { Day, Playthrough, PlaythroughPhaseLog } from "@/lib/db/types";
 import { goToPhase } from "../_actions/play-actions";
+import { PhaseTimer } from "./phase-timer";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -27,6 +28,19 @@ function compareDayPhase(
   const bi = phaseIndex(bPhase);
   if (ai !== bi) return ai < bi ? -1 : 1;
   return 0;
+}
+
+/** True when (dayNumber, phase) is strictly beyond the furthest point the
+ *  playthrough has reached — i.e. it should render disabled in the day/phase
+ *  dropdowns. Mirrors `compareDayPhase` rather than a second comparator. */
+function isUnreached(
+  dayNumber: number,
+  phase: Phase,
+  furthestDayNumber: number | undefined,
+  furthestPhase: Phase | null
+): boolean {
+  if (furthestDayNumber === undefined || !furthestPhase) return true;
+  return compareDayPhase(dayNumber, phase, furthestDayNumber, furthestPhase) > 0;
 }
 
 function prevDayPhase(
@@ -57,10 +71,23 @@ function nextDayPhase(
   return { dayId: nd.id, phase: "top_of_day" };
 }
 
+function hasVisited(
+  dayId: string,
+  phase: Phase,
+  phaseLogs: PlaythroughPhaseLog[]
+): boolean {
+  return phaseLogs.some((log) => log.day_id === dayId && log.phase === phase);
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
+/** Centered navbar cluster: back arrow, day dropdown (→ 4-phase submenu),
+ *  phase dropdown (current day's 4 phases), forward arrow, and the phase
+ *  clock. Both dropdowns disable (day, phase) targets beyond
+ *  `furthest_day_id`/`furthest_phase`; picking an enabled one calls the
+ *  existing `goToPhase` action. */
 export function PhaseNav({
   playthrough,
   currentDay,
@@ -102,87 +129,106 @@ export function PhaseNav({
   }
 
   return (
-    <div className="flex items-center gap-1">
-      <NavButton
-        direction="back"
-        disabled={!canGoBack || pending}
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
         onClick={() => prev && navigate(prev.dayId, prev.phase)}
-        playthrough={playthrough}
+        disabled={!canGoBack || pending}
+        aria-label="Go back"
+        className={cn(
+          "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors",
+          !canGoBack || pending
+            ? "cursor-not-allowed opacity-30"
+            : "hover:bg-accent hover:text-foreground"
+        )}
+      >
+        <ChevronLeft size={14} aria-hidden />
+      </button>
+
+      <DayDropdown
         days={days}
-        phaseLogs={phaseLogs}
+        currentDay={currentDay}
+        currentPhase={playthrough.current_phase}
+        furthestDayNumber={furthestDay?.number}
+        furthestPhase={playthrough.furthest_phase}
         onJump={navigate}
+        pending={pending}
       />
-      <NavButton
-        direction="forward"
-        disabled={!canGoForward || pending}
-        onClick={() => next && navigate(next.dayId, next.phase)}
-        playthrough={playthrough}
-        days={days}
-        phaseLogs={phaseLogs}
+
+      <PhaseDropdown
+        currentDay={currentDay}
+        currentPhase={playthrough.current_phase}
+        furthestDayNumber={furthestDay?.number}
+        furthestPhase={playthrough.furthest_phase}
         onJump={navigate}
+        pending={pending}
+      />
+
+      <button
+        type="button"
+        onClick={() => next && navigate(next.dayId, next.phase)}
+        disabled={!canGoForward || pending}
+        aria-label="Go forward"
+        className={cn(
+          "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors",
+          !canGoForward || pending
+            ? "cursor-not-allowed opacity-30"
+            : "hover:bg-accent hover:text-foreground"
+        )}
+      >
+        <ChevronRight size={14} aria-hidden />
+      </button>
+
+      <PhaseTimer
+        playthrough={playthrough}
+        currentDay={currentDay}
+        disabled={!atFurthest}
       />
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// NavButton with long-press popover
+// Day dropdown — lists all days; hovering (or tapping) a day reveals its
+// 4-phase submenu.
 // ---------------------------------------------------------------------------
 
-function NavButton({
-  direction,
-  disabled,
-  onClick,
-  playthrough,
+function DayDropdown({
   days,
-  phaseLogs,
+  currentDay,
+  currentPhase,
+  furthestDayNumber,
+  furthestPhase,
   onJump,
+  pending,
 }: {
-  direction: "back" | "forward";
-  disabled: boolean;
-  onClick: () => void;
-  playthrough: Playthrough;
   days: Day[];
-  phaseLogs: PlaythroughPhaseLog[];
+  currentDay: Day;
+  currentPhase: Phase;
+  furthestDayNumber: number | undefined;
+  furthestPhase: Phase | null;
   onJump: (dayId: string, phase: Phase) => void;
+  pending: boolean;
 }) {
-  const [showPopover, setShowPopover] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const popRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [hoveredDayId, setHoveredDayId] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
 
-  const clearTimer = useCallback(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  function onPointerDown() {
-    if (disabled) return;
-    clearTimer();
-    timerRef.current = setTimeout(() => {
-      setShowPopover(true);
-    }, 600);
-  }
-
-  function onPointerUp() {
-    if (timerRef.current) {
-      clearTimer();
-      if (!showPopover) onClick();
-    }
-  }
-
   useEffect(() => {
-    if (!showPopover) return;
+    if (!open) return;
     function onOutside(e: PointerEvent) {
       const t = e.target as Node | null;
-      if (popRef.current?.contains(t)) return;
+      if (menuRef.current?.contains(t)) return;
       if (btnRef.current?.contains(t)) return;
-      setShowPopover(false);
+      setOpen(false);
+      setHoveredDayId(null);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setShowPopover(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        setHoveredDayId(null);
+      }
     }
     document.addEventListener("pointerdown", onOutside);
     document.addEventListener("keydown", onKey);
@@ -190,89 +236,101 @@ function NavButton({
       document.removeEventListener("pointerdown", onOutside);
       document.removeEventListener("keydown", onKey);
     };
-  }, [showPopover]);
+  }, [open]);
 
-  // Build the list of visited phases for the popover. Group by day.
-  const dayById = new Map(days.map((d) => [d.id, d]));
-  const visitedEntries = phaseLogs
-    .map((log) => ({
-      dayId: log.day_id,
-      phase: log.phase,
-      dayNumber: dayById.get(log.day_id)?.number ?? 0,
-      dayIdentifier: dayById.get(log.day_id)?.identifier ?? "?",
-    }))
-    .sort((a, b) => compareDayPhase(a.dayNumber, a.phase, b.dayNumber, b.phase));
+  const sortedDays = [...days].sort((a, b) => a.number - b.number);
 
-  // Deduplicate (same day+phase, keep first)
-  const seen = new Set<string>();
-  const uniqueEntries = visitedEntries.filter((e) => {
-    const key = `${e.dayId}:${e.phase}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
-  const Icon = direction === "back" ? ChevronLeft : ChevronRight;
+  function pick(dayId: string, phase: Phase) {
+    onJump(dayId, phase);
+    setOpen(false);
+    setHoveredDayId(null);
+  }
 
   return (
     <div className="relative">
       <button
         ref={btnRef}
         type="button"
-        disabled={disabled}
-        onPointerDown={onPointerDown}
-        onPointerUp={onPointerUp}
-        onPointerLeave={clearTimer}
-        aria-label={direction === "back" ? "Go back" : "Go forward"}
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Jump to day"
+        aria-expanded={open}
         className={cn(
-          "inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors",
-          disabled
-            ? "cursor-not-allowed opacity-30"
-            : "hover:bg-accent hover:text-foreground"
+          "flex items-center gap-1 rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-xs text-foreground transition-colors hover:bg-accent",
+          open ? "bg-accent" : null
         )}
       >
-        <Icon size={14} aria-hidden />
+        {currentDay.identifier}
+        <ChevronDown size={11} aria-hidden />
       </button>
-      {showPopover && uniqueEntries.length > 0 ? (
+      {open ? (
         <div
-          ref={popRef}
+          ref={menuRef}
           role="menu"
-          className={cn(
-            "absolute top-full z-40 mt-1 w-52 rounded-md border border-border bg-popover py-1 shadow-xl",
-            direction === "back" ? "left-0" : "right-0"
-          )}
+          className="absolute left-0 top-full z-40 mt-1 w-32 rounded-md border border-border bg-popover py-1 shadow-xl"
         >
-          <p className="px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-            History
-          </p>
-          <div className="max-h-64 overflow-y-auto">
-            {uniqueEntries.map((e) => {
-              const isCurrent =
-                e.dayId === playthrough.current_day_id &&
-                e.phase === playthrough.current_phase;
-              return (
+          {sortedDays.map((day) => {
+            const isCurrentDay = day.id === currentDay.id;
+            const isOpen = hoveredDayId === day.id;
+            return (
+              <div
+                key={day.id}
+                className="relative"
+                onMouseEnter={() => setHoveredDayId(day.id)}
+              >
                 <button
-                  key={`${e.dayId}:${e.phase}`}
                   type="button"
                   role="menuitem"
-                  disabled={isCurrent}
-                  onClick={() => {
-                    onJump(e.dayId, e.phase);
-                    setShowPopover(false);
-                  }}
+                  onClick={() =>
+                    setHoveredDayId((v) => (v === day.id ? null : day.id))
+                  }
                   className={cn(
-                    "flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors",
-                    isCurrent
-                      ? "bg-accent/50 text-foreground font-medium"
+                    "flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left font-mono text-xs transition-colors",
+                    isCurrentDay
+                      ? "bg-accent/50 font-semibold text-foreground"
                       : "text-muted-foreground hover:bg-accent hover:text-foreground"
                   )}
                 >
-                  <span className="font-mono text-[10px]">{e.dayIdentifier}</span>
-                  <span>{PHASE_LABELS[e.phase]}</span>
+                  {day.identifier}
+                  <ChevronRight size={11} aria-hidden />
                 </button>
-              );
-            })}
-          </div>
+                {isOpen ? (
+                  <div
+                    role="menu"
+                    className="absolute left-full top-0 z-40 ml-1 w-36 rounded-md border border-border bg-popover py-1 shadow-xl"
+                  >
+                    {PHASES.map((phase) => {
+                      const unreached = isUnreached(
+                        day.number,
+                        phase,
+                        furthestDayNumber,
+                        furthestPhase
+                      );
+                      const isActive = isCurrentDay && phase === currentPhase;
+                      return (
+                        <button
+                          key={phase}
+                          type="button"
+                          role="menuitem"
+                          disabled={unreached || pending}
+                          onClick={() => pick(day.id, phase)}
+                          className={cn(
+                            "flex w-full items-center px-3 py-1.5 text-left text-xs transition-colors",
+                            unreached
+                              ? "cursor-not-allowed text-muted-foreground/40"
+                              : isActive
+                                ? "bg-accent/50 font-medium text-foreground"
+                                : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                          )}
+                        >
+                          {PHASE_LABELS[phase]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </div>
@@ -280,13 +338,102 @@ function NavButton({
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Phase dropdown — lists the current day's 4 phases.
 // ---------------------------------------------------------------------------
 
-function hasVisited(
-  dayId: string,
-  phase: Phase,
-  phaseLogs: PlaythroughPhaseLog[]
-): boolean {
-  return phaseLogs.some((log) => log.day_id === dayId && log.phase === phase);
+function PhaseDropdown({
+  currentDay,
+  currentPhase,
+  furthestDayNumber,
+  furthestPhase,
+  onJump,
+  pending,
+}: {
+  currentDay: Day;
+  currentPhase: Phase;
+  furthestDayNumber: number | undefined;
+  furthestPhase: Phase | null;
+  onJump: (dayId: string, phase: Phase) => void;
+  pending: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onOutside(e: PointerEvent) {
+      const t = e.target as Node | null;
+      if (menuRef.current?.contains(t)) return;
+      if (btnRef.current?.contains(t)) return;
+      setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onOutside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="relative">
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Jump to phase"
+        aria-expanded={open}
+        className={cn(
+          "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+          open ? "bg-accent text-foreground" : null
+        )}
+      >
+        {PHASE_LABELS[currentPhase]}
+        <ChevronDown size={11} aria-hidden />
+      </button>
+      {open ? (
+        <div
+          ref={menuRef}
+          role="menu"
+          className="absolute left-1/2 top-full z-40 mt-1 w-36 -translate-x-1/2 rounded-md border border-border bg-popover py-1 shadow-xl"
+        >
+          {PHASES.map((phase) => {
+            const unreached = isUnreached(
+              currentDay.number,
+              phase,
+              furthestDayNumber,
+              furthestPhase
+            );
+            const isActive = phase === currentPhase;
+            return (
+              <button
+                key={phase}
+                type="button"
+                role="menuitem"
+                disabled={unreached || pending}
+                onClick={() => {
+                  onJump(currentDay.id, phase);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex w-full items-center px-3 py-1.5 text-left text-xs transition-colors",
+                  unreached
+                    ? "cursor-not-allowed text-muted-foreground/40"
+                    : isActive
+                      ? "bg-accent/50 font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                )}
+              >
+                {PHASE_LABELS[phase]}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
 }

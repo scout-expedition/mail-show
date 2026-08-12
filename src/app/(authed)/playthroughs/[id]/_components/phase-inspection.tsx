@@ -103,7 +103,9 @@ function ActionChooser({
             );
           }
 
-          // Not chosen — clicking selects
+          // Not chosen — clicking selects. Before any choice is made, every
+          // action is equally available and reads at full opacity; once a
+          // choice exists elsewhere in this row, the rest mute.
           return (
             <form key={a.id} action={chooseAction}>
               <input type="hidden" name="playthrough_id" value={playthroughId} />
@@ -112,7 +114,9 @@ function ActionChooser({
               <button
                 type="submit"
                 title={resolved.name}
-                className="rounded-md opacity-40 transition-opacity hover:opacity-75"
+                className={`rounded-md transition-opacity hover:opacity-75 ${
+                  chosenActionId ? "opacity-40" : "opacity-100"
+                }`}
               >
                 <ActionPill
                   name={resolved.name}
@@ -229,7 +233,7 @@ function LetterCard({
           {letter.content !== null ? (
             <RichTextReadonly
               value={letter.content}
-              className="rounded-md bg-[var(--block-result-bg)] px-3 py-2 font-mono text-sm text-foreground"
+              className="mx-auto w-full max-w-[70ch] rounded-md bg-[var(--block-result-bg)] px-3 py-2 font-mono text-sm text-foreground"
               emptyFallback={
                 <span className="italic text-muted-foreground/50">(no content)</span>
               }
@@ -262,8 +266,6 @@ function LetterCard({
  * C3 — Inspection phase. Client component (needs click-to-expand state).
  * Accepts pre-resolved delivered letters + chosen actions from the page
  * server component.
- *
- * `phaseTimer` is a slot for Track A's <PhaseTimer>. Pass null until wired.
  */
 export function PhaseInspection({
   day,
@@ -273,7 +275,6 @@ export function PhaseInspection({
   templates,
   chosenActionByLetter,
   storylines,
-  phaseTimer = null,
 }: {
   day: Day;
   playthroughId: string;
@@ -285,8 +286,6 @@ export function PhaseInspection({
   /** Map of inspection_letter_id → chosen_action_id (from playthrough_action_choices). */
   chosenActionByLetter: Record<string, string>;
   storylines: Storyline[];
-  /** Slot for Track A's <PhaseTimer>. Pass null until wired. */
-  phaseTimer?: React.ReactNode;
 }) {
   const storylinesById = new Map(storylines.map((s) => [s.id, s]));
 
@@ -305,7 +304,6 @@ export function PhaseInspection({
               : `${letters.length} letter${letters.length === 1 ? "" : "s"} delivered. Click a letter to read and choose an action.`}
           </p>
         </div>
-        {phaseTimer ?? null}
       </div>
 
       {/* Letter cards */}

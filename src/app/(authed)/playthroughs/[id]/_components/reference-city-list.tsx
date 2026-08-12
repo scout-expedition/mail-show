@@ -61,10 +61,10 @@ export function ReferenceCityList() {
     <ul className="flex flex-col divide-y divide-border text-xs">
       {cities.map((city) => (
         <li key={city.id} className="flex items-center gap-2 py-1.5">
-          <span className="w-10 shrink-0 font-mono text-muted-foreground">
+          <span className="min-w-[4.5rem] shrink-0 whitespace-nowrap font-mono text-muted-foreground">
             {city.code}
           </span>
-          <span className="truncate">{city.name}</span>
+          <span className="min-w-0 flex-1 truncate">{city.name}</span>
         </li>
       ))}
     </ul>
