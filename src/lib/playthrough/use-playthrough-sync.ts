@@ -14,6 +14,8 @@ const SYNC_TABLES = new Set([
   "playthrough_phase_log",
   "playthrough_phase_timer_adjustments",
   "playthrough_report_segments_fired",
+  "playthrough_sorting_answers",
+  "playthrough_prep_checks",
 ]);
 
 const DEBOUNCE_MS = 250;

@@ -328,6 +328,35 @@ export interface PlaythroughPhaseLog {
   version: number;
 }
 
+/** One filed sorting letter in the play-mode mini-game. Stores only the
+ *  player's pick — the correct destination is derived by re-running the rule
+ *  evaluator (see `src/lib/playthrough/sorting-grade.ts`). `graded_correct` is
+ *  frozen when the run advances past the day's sorting phase so later rule
+ *  edits can't rewrite an old run's score. */
+export interface PlaythroughSortingAnswer {
+  id: string;
+  playthrough_id: string;
+  sorting_letter_id: string;
+  chosen_slot: number | null;
+  chose_reporting: boolean;
+  answered_at: string;
+  answered_by: string | null;
+  graded_correct: boolean | null;
+  graded_at: string | null;
+}
+
+/** A ticked prep-window item. Presence of the row means checked; unchecking
+ *  deletes it. `item_id` points at either a sorting letter or an inspection
+ *  letter, per `item_type`. */
+export interface PlaythroughPrepCheck {
+  id: string;
+  playthrough_id: string;
+  item_type: "sorting_letter" | "inspection_letter";
+  item_id: string;
+  checked_at: string;
+  checked_by: string | null;
+}
+
 export interface PlaythroughPhaseTimerAdjustment {
   id: string;
   playthrough_id: string;

@@ -97,6 +97,7 @@ export function PhaseEndOfDay({
   vars,
   dayActions,
   nations,
+  sortingAccuracy,
   hideAdvance = false,
   isFinalDay = false,
 }: {
@@ -105,6 +106,12 @@ export function PhaseEndOfDay({
   vars: PlaythroughVariables | null;
   dayActions?: ActionRow[];
   nations?: Nation[];
+  /** This day's sorting round result. Null when the day had no letters. */
+  sortingAccuracy?: {
+    correct: number;
+    scorable: number;
+    misses: { contentId: string; expected: string; actual: string }[];
+  } | null;
   hideAdvance?: boolean;
   isFinalDay?: boolean;
 }) {
@@ -146,6 +153,42 @@ export function PhaseEndOfDay({
           <p className="text-sm text-foreground/80 whitespace-pre-wrap">
             {day.end_of_day_sign_off}
           </p>
+        </div>
+      ) : null}
+
+      {/* Sorting round result — revealed here, never during the round. */}
+      {sortingAccuracy && sortingAccuracy.scorable > 0 ? (
+        <div className="flex flex-col gap-2">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            Sorting Accuracy
+          </p>
+          <div className="rounded-md border border-border bg-card p-4">
+            <p className="font-mono text-sm">
+              <span
+                className={
+                  sortingAccuracy.correct === sortingAccuracy.scorable
+                    ? "font-semibold text-success"
+                    : "font-semibold text-foreground"
+                }
+              >
+                {sortingAccuracy.correct}/{sortingAccuracy.scorable}
+              </span>{" "}
+              <span className="text-muted-foreground">letters sorted correctly</span>
+            </p>
+            {sortingAccuracy.misses.length > 0 ? (
+              <ul className="mt-3 flex flex-col gap-1 border-t border-border pt-2">
+                {sortingAccuracy.misses.map((m) => (
+                  <li key={m.contentId} className="font-mono text-xs text-muted-foreground">
+                    <span className="text-foreground/80">{m.contentId}</span>
+                    {" — filed "}
+                    <span className="text-destructive">{m.actual}</span>
+                    {", belonged in "}
+                    <span className="text-success">{m.expected}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         </div>
       ) : null}
 

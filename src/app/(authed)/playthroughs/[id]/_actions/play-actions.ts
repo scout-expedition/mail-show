@@ -3,8 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PHASES, type Phase } from "@/lib/db/enums";
-import type { PlaythroughVariables } from "@/lib/db/types";
+import type {
+  Day,
+  PlaythroughSortingAnswer,
+  PlaythroughVariables,
+  SortingLetterView,
+  SortingRule,
+  SortingRuleCondition,
+} from "@/lib/db/types";
 import { evaluatePlaythroughEnding } from "@/lib/playthrough/ending-inputs";
+import { activeRulesForDay } from "@/lib/playthrough/sorting-rules";
+import { gradeSortingAnswers } from "@/lib/playthrough/sorting-grade";
 
 /** Play-mode server actions. Hosts the per-letter action picker for now;
  *  Track A adds the timer ops (`startPlaythrough`, `pauseGame`, …) and
@@ -377,6 +386,15 @@ export async function advancePhase(
   expectedPhase: Phase
 ): Promise<void> {
   const supabase = await createSupabaseServerClient();
+
+  // The day being left, captured before the cursor moves — freezing the
+  // sorting grade needs to know which day's letters to score.
+  const { data: before } = await supabase
+    .from("playthroughs")
+    .select("current_day_id")
+    .eq("id", id)
+    .maybeSingle();
+
   const { data, error } = await supabase.rpc("advance_phase", {
     p_id: id,
     expected_phase: expectedPhase,
@@ -385,6 +403,14 @@ export async function advancePhase(
   // RPC returns false on idempotency mismatch (stale tab) — skip the
   // revalidate so we don't bust caches for a no-op.
   if (data === false) return;
+
+  // Leaving a day's sorting phase freezes that day's grade. Deriving it live
+  // forever would mean a rule edited months later silently rewrites an old
+  // run's score.
+  if (expectedPhase === "sorting" && before?.current_day_id) {
+    await freezeSortingGrades(id, before.current_day_id);
+  }
+
   revalidatePlayState();
   // Phase transitions across TOD cross the days/[identifier]/top-of-day
   // route boundary; bust that too so the editor reflects the new state.
@@ -459,4 +485,204 @@ export async function endPlaythrough(id: string): Promise<void> {
 
   if (error) throw new Error(error.message);
   revalidatePlayState();
+}
+
+// ---------------------------------------------------------------------------
+// Sorting mini-game
+// ---------------------------------------------------------------------------
+
+/**
+ * File a sorting letter into a mail slot (1–8) or into Reporting.
+ *
+ * Last-write-wins on (playthrough, letter): play mode is a shared board, so a
+ * second person filing the same letter is a correction rather than a conflict.
+ * `answered_by` records who filed it last.
+ */
+export async function fileSortingLetter(
+  playthroughId: string,
+  sortingLetterId: string,
+  slot: number | null,
+  reporting: boolean
+): Promise<void> {
+  if (slot !== null && reporting) {
+    throw new Error("A letter goes to a slot or to Reporting, not both.");
+  }
+  if (slot !== null && (slot < 1 || slot > 8)) {
+    throw new Error(`Mail slot out of range: ${slot}`);
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { error } = await supabase.from("playthrough_sorting_answers").upsert(
+    {
+      playthrough_id: playthroughId,
+      sorting_letter_id: sortingLetterId,
+      chosen_slot: slot,
+      chose_reporting: reporting,
+      answered_at: new Date().toISOString(),
+      answered_by: user?.id ?? null,
+      // A re-file invalidates any frozen verdict; End of Day re-freezes it.
+      graded_correct: null,
+      graded_at: null,
+    },
+    { onConflict: "playthrough_id,sorting_letter_id" }
+  );
+  if (error) throw new Error(error.message);
+  revalidatePlayState();
+}
+
+/** Take a letter back out of its slot, returning it to the unsorted stack. */
+export async function clearSortingAnswer(
+  playthroughId: string,
+  sortingLetterId: string
+): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("playthrough_sorting_answers")
+    .delete()
+    .eq("playthrough_id", playthroughId)
+    .eq("sorting_letter_id", sortingLetterId);
+  if (error) throw new Error(error.message);
+  revalidatePlayState();
+}
+
+// ---------------------------------------------------------------------------
+// Prep window
+// ---------------------------------------------------------------------------
+
+/**
+ * Tick or untick a prep-window item. Presence of the row means checked, so
+ * unchecking is a delete. Inserts ignore conflicts — two facilitators ticking
+ * the same item at once is not an error.
+ */
+export async function setPrepCheck(
+  playthroughId: string,
+  itemType: "sorting_letter" | "inspection_letter",
+  itemId: string,
+  checked: boolean
+): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+
+  if (!checked) {
+    const { error } = await supabase
+      .from("playthrough_prep_checks")
+      .delete()
+      .eq("playthrough_id", playthroughId)
+      .eq("item_type", itemType)
+      .eq("item_id", itemId);
+    if (error) throw new Error(error.message);
+    revalidatePlayState();
+    return;
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { error } = await supabase.from("playthrough_prep_checks").upsert(
+    {
+      playthrough_id: playthroughId,
+      item_type: itemType,
+      item_id: itemId,
+      checked_by: user?.id ?? null,
+    },
+    { onConflict: "playthrough_id,item_type,item_id", ignoreDuplicates: true }
+  );
+  if (error) throw new Error(error.message);
+  revalidatePlayState();
+}
+
+/**
+ * Freeze the grade for one day's sorting answers.
+ *
+ * Called when the run leaves that day's sorting phase. Re-filing a letter
+ * clears the frozen verdict (see `fileSortingLetter`), so stepping back and
+ * re-sorting a day re-freezes it on the way out again.
+ */
+async function freezeSortingGrades(
+  playthroughId: string,
+  dayId: string
+): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+
+  const [
+    { data: dayRow },
+    { data: allDaysData },
+    { data: lettersData },
+    { data: answersData },
+    { data: rulesData },
+    { data: conditionsData },
+    { data: nationsData },
+  ] = await Promise.all([
+    supabase.from("days").select("*").eq("id", dayId).maybeSingle(),
+    supabase.from("days").select("*").order("number"),
+    supabase.from("sorting_letters_view").select("*").eq("day_id", dayId),
+    supabase
+      .from("playthrough_sorting_answers")
+      .select("*")
+      .eq("playthrough_id", playthroughId),
+    supabase.from("sorting_rules").select("*").order("sort_order"),
+    supabase.from("sorting_rule_conditions").select("*").order("position"),
+    supabase.from("nations").select("id, name"),
+  ]);
+
+  const letters = (lettersData ?? []) as SortingLetterView[];
+  if (!dayRow || letters.length === 0) return;
+
+  const allDays = (allDaysData ?? []) as Day[];
+  const activeRules = activeRulesForDay(
+    (rulesData ?? []) as SortingRule[],
+    dayRow as Day,
+    allDays
+  );
+  const conditionsByRule: Record<string, SortingRuleCondition[]> = {};
+  for (const c of (conditionsData ?? []) as SortingRuleCondition[]) {
+    (conditionsByRule[c.rule_id] ??= []).push(c);
+  }
+
+  const letterIds = new Set(letters.map((l) => l.id));
+  const answers = ((answersData ?? []) as PlaythroughSortingAnswer[]).filter(
+    (a) => letterIds.has(a.sorting_letter_id)
+  );
+
+  const { grades } = gradeSortingAnswers(
+    letters,
+    answers.map((a) => ({
+      sortingLetterId: a.sorting_letter_id,
+      chosenSlot: a.chosen_slot,
+      choseReporting: a.chose_reporting,
+    })),
+    activeRules,
+    conditionsByRule,
+    new Map(allDays.map((d) => [d.id, d.number])),
+    new Map(
+      ((nationsData ?? []) as { id: string; name: string }[]).map((n) => [
+        n.id,
+        n.name,
+      ])
+    )
+  );
+
+  const gradedAt = new Date().toISOString();
+  const answerByLetter = new Map(answers.map((a) => [a.sorting_letter_id, a]));
+  await Promise.all(
+    grades
+      // Only letters the player actually filed carry a verdict; an unfiled or
+      // unmatched letter has nothing to freeze.
+      .filter((g) => g.outcome === "correct" || g.outcome === "wrong_slot")
+      .map((g) => {
+        const answer = answerByLetter.get(g.sortingLetterId);
+        if (!answer) return Promise.resolve();
+        return supabase
+          .from("playthrough_sorting_answers")
+          .update({
+            graded_correct: g.outcome === "correct",
+            graded_at: gradedAt,
+          })
+          .eq("id", answer.id);
+      })
+  );
 }

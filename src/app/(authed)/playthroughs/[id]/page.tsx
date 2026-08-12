@@ -3,11 +3,15 @@ import { profileFromMetadata } from "@/lib/auth/profile";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { evaluatePlaythroughEnding } from "@/lib/playthrough/ending-inputs";
 import { activeRulesForDay } from "@/lib/playthrough/sorting-rules";
+import { gradeSortingAnswers } from "@/lib/playthrough/sorting-grade";
 import type {
   ActionRow,
   ActionTemplate,
   Day,
   Nation,
+  PlaythroughPrepCheck,
+  PlaythroughSortingAnswer,
+  SortingLetterView,
   Playthrough,
   PlaythroughActionChoice,
   PlaythroughDeliveredLetter,
@@ -63,6 +67,9 @@ export default async function PlaythroughDetail({
     { data: allDaysData },
     { data: phaseLogsData },
     { data: nationsData },
+    { data: sortingLettersData },
+    { data: sortingAnswersData },
+    { data: prepChecksData },
   ] = await Promise.all([
     playthrough.current_day_id
       ? supabase
@@ -104,6 +111,15 @@ export default async function PlaythroughDetail({
       .is("superseded_at", null)
       .order("entered_at"),
     supabase.from("nations").select("*").order("sort_order"),
+    supabase.from("sorting_letters_view").select("*").order("sort_id"),
+    supabase
+      .from("playthrough_sorting_answers")
+      .select("*")
+      .eq("playthrough_id", id),
+    supabase
+      .from("playthrough_prep_checks")
+      .select("*")
+      .eq("playthrough_id", id),
   ]);
 
   const currentDay = (dayData as Day | null) ?? null;
@@ -111,6 +127,9 @@ export default async function PlaythroughDetail({
   const mapImageUrl = (refData?.map_image_url as string | null) ?? null;
   const allDays = (allDaysData ?? []) as Day[];
   const nations = (nationsData ?? []) as Nation[];
+  const allSortingLetters = (sortingLettersData ?? []) as SortingLetterView[];
+  const sortingAnswers = (sortingAnswersData ?? []) as PlaythroughSortingAnswer[];
+  const prepChecks = (prepChecksData ?? []) as PlaythroughPrepCheck[];
   const phaseLogs = (phaseLogsData ?? []) as PlaythroughPhaseLog[];
 
   // ---- Sorting phase data: filter rules active for the current day ----
@@ -173,6 +192,87 @@ export default async function PlaythroughDetail({
     .filter((c) => currentDayLetterIds.has(c.inspection_letter_id))
     .map((c) => actionsById.get(c.chosen_action_id))
     .filter((a): a is ActionRow => a != null);
+
+  // ---- Sorting mini-game + prep window ----
+  const currentDaySortingLetters = currentDay
+    ? allSortingLetters.filter((l) => l.day_id === currentDay.id)
+    : [];
+  const answeredLetterIds = new Set(
+    sortingAnswers.map((a) => a.sorting_letter_id)
+  );
+
+  // The prep window looks one day ahead. Its inspection list is only
+  // trustworthy once the *previous* day's inspection has exited — that is when
+  // advance_phase writes the fallback choices that decide which branch letters
+  // are delivered — so before then it says so instead of showing a list that is
+  // about to change.
+  const nextDay = currentDay
+    ? (allDays.find((d) => d.number === currentDay.number + 1) ?? null)
+    : null;
+  const nextDaySortingLetters = nextDay
+    ? allSortingLetters.filter((l) => l.day_id === nextDay.id)
+    : [];
+  const nextDayInspectionLetters = nextDay
+    ? delivered.filter((l) => l.effective_day_id === nextDay.id)
+    : [];
+  const currentDayInspectionLetterIds = delivered
+    .filter((l) => l.effective_day_id === currentDay?.id)
+    .map((l) => l.id);
+  const inspectionPendingChoices =
+    currentDayInspectionLetterIds.length > 0 &&
+    currentDayInspectionLetterIds.some((lid) => !chosenActionByLetter[lid]);
+
+  // End of Day reveals the day's sorting result. A frozen verdict
+  // (`graded_correct`, written when the run left the sorting phase) wins over
+  // a live grade, so editing a rule later can't rewrite a finished day.
+  const dayNumberById = new Map(allDays.map((d) => [d.id, d.number]));
+  const nationNameById = new Map(nations.map((n) => [n.id, n.name]));
+  const currentDayAnswers = sortingAnswers.filter((a) =>
+    currentDaySortingLetters.some((l) => l.id === a.sorting_letter_id)
+  );
+  const liveGrades = gradeSortingAnswers(
+    currentDaySortingLetters,
+    currentDayAnswers.map((a) => ({
+      sortingLetterId: a.sorting_letter_id,
+      chosenSlot: a.chosen_slot,
+      choseReporting: a.chose_reporting,
+    })),
+    activeRules,
+    conditionsByRule,
+    dayNumberById,
+    nationNameById
+  );
+  const frozenByLetter = new Map(
+    currentDayAnswers
+      .filter((a) => a.graded_correct !== null)
+      .map((a) => [a.sorting_letter_id, a.graded_correct as boolean])
+  );
+  const letterById = new Map(currentDaySortingLetters.map((l) => [l.id, l]));
+  const scoredGrades = liveGrades.grades.filter(
+    (g) => g.outcome === "correct" || g.outcome === "wrong_slot"
+  );
+  const sortingAccuracy =
+    scoredGrades.length > 0
+      ? {
+          correct: scoredGrades.filter((g) =>
+            frozenByLetter.has(g.sortingLetterId)
+              ? frozenByLetter.get(g.sortingLetterId)
+              : g.outcome === "correct"
+          ).length,
+          scorable: scoredGrades.length,
+          misses: scoredGrades
+            .filter((g) =>
+              frozenByLetter.has(g.sortingLetterId)
+                ? !frozenByLetter.get(g.sortingLetterId)
+                : g.outcome === "wrong_slot"
+            )
+            .map((g) => ({
+              contentId: letterById.get(g.sortingLetterId)?.content_id ?? "—",
+              expected: describeDestination(g.expected),
+              actual: describeDestination(g.actual),
+            })),
+        }
+      : null;
 
   const user = me.user;
   const profile = user ? profileFromMetadata(user.user_metadata) : null;
@@ -254,6 +354,28 @@ export default async function PlaythroughDetail({
       endingData={endingData}
       nations={nations}
       dayActions={dayActions}
+      sortingGameData={{
+        letters: currentDaySortingLetters,
+        answeredLetterIds,
+      }}
+      sortingAccuracy={sortingAccuracy}
+      prepData={{
+        nextDayLabel: nextDay?.identifier ?? null,
+        sortingItems: nextDaySortingLetters.map((l) => ({
+          id: l.id,
+          contentId: l.content_id,
+          line: [l.recipient_name, l.recipient_city_code]
+            .filter(Boolean)
+            .join(" · "),
+        })),
+        inspectionItems: nextDayInspectionLetters.map((l) => ({
+          id: l.id,
+          contentId: l.content_id,
+          line: l.summary ?? "",
+        })),
+        checkedItems: new Set(prepChecks.map((c) => c.item_id)),
+        inspectionPendingChoices,
+      }}
       currentUserId={user?.id}
       currentEmail={user?.email ?? undefined}
       currentProfile={
@@ -270,3 +392,12 @@ export default async function PlaythroughDetail({
   );
 }
 
+
+/** Render a sorting destination the way the mail-slot grid labels it. */
+function describeDestination(
+  destination: { slot: number | null; reporting: boolean } | null
+): string {
+  if (!destination) return "nothing";
+  if (destination.reporting) return "Reporting";
+  return destination.slot != null ? `slot ${destination.slot}` : "nowhere";
+}
