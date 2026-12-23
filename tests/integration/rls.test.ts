@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { makeAnonClient, makeTestClient } from "./_helpers";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  addLetters,
+  addPlaythrough,
+  addReportSegment,
+  addSortingLetter,
+  cleanupTestData,
+  makeAnonClient,
+  makeTestClient,
+  seedStoryline,
+} from "./_helpers";
 
 // Smoke check that RLS is doing its job: anon clients cannot read or write
 // the tables we expect to be locked behind `auth.role() = 'authenticated'`
@@ -103,5 +112,58 @@ describe("RLS via anon client", () => {
     const sb = makeTestClient();
     const { error } = await sb.from("storylines").select("id").limit(1);
     expect(error).toBeNull();
+  });
+});
+
+describe("views via anon and authenticated clients", () => {
+  const anon = makeAnonClient();
+  const member = makeAnonClient();
+  const sb = makeTestClient();
+  let memberId: string | undefined;
+
+  // Seed a row behind every view, so an empty anon result means denied, not empty.
+  beforeAll(async () => {
+    await cleanupTestData(sb);
+    const seed = await seedStoryline(sb, { suffix: "rls-views", days: 1 });
+    await addLetters(sb, { groupId: seed.groupId, count: 1 });
+    await addReportSegment(sb, { reportGroupId: seed.reportGroupId, variant: "i" });
+    await addSortingLetter(sb, { dayId: seed.dayIds[0], sortId: 1 });
+    await addPlaythrough(sb, { suffix: "rls-views" });
+    const { error } = await sb
+      .from("day_report_blocks")
+      .insert({ day_id: seed.dayIds[0], kind: "generic", variant: "a", sort_order: 0 });
+    if (error) throw new Error(`seed day_report_blocks: ${error.message}`);
+
+    const credentials = {
+      email: `rls-views-${crypto.randomUUID()}@test.dev`,
+      password: crypto.randomUUID(),
+    };
+    const created = await sb.auth.admin.createUser({ ...credentials, email_confirm: true });
+    if (created.error) throw new Error(`create member: ${created.error.message}`);
+    memberId = created.data.user.id;
+    const signedIn = await member.auth.signInWithPassword(credentials);
+    if (signedIn.error) throw new Error(`sign in member: ${signedIn.error.message}`);
+  });
+
+  afterAll(async () => {
+    if (memberId) await sb.auth.admin.deleteUser(memberId);
+    await cleanupTestData(sb);
+  });
+
+  it.each([
+    "inspection_letters_view",
+    "report_segments_view",
+    "sorting_letters_view",
+    "day_report_blocks_view",
+    "playthrough_variables",
+  ])("should return rows from %s only with a session", async (view) => {
+    for (const client of [sb, member]) {
+      const allowed = await client.from(view).select("*").limit(1);
+      expect(allowed.error).toBeNull();
+      expect(allowed.data).toHaveLength(1);
+    }
+
+    const { data, error } = await anon.from(view).select("*").limit(1);
+    if (!error) expect(data).toEqual([]);
   });
 });
