@@ -5,6 +5,7 @@ import {
   addActionTemplateGroup,
   cleanupActionTemplates,
   makeTestClient,
+  testName,
 } from "../../../../../tests/integration/_helpers";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -97,7 +98,7 @@ describe("patchActionTemplate", () => {
     const id = await addActionTemplate(sb, { suffix: "patch", sortOrder: 5 });
 
     await patchActionTemplate(id, {
-      name: "Renamed",
+      name: testName("renamed"),
       color_hex: "abc",
       icon_type: "emoji",
       icon_value: "📮",
@@ -109,7 +110,7 @@ describe("patchActionTemplate", () => {
       .eq("id", id)
       .single();
     expect(data).toMatchObject({
-      name: "Renamed",
+      name: testName("renamed"),
       icon_type: "emoji",
       icon_value: "📮",
       color_hex: "#aabbcc",
