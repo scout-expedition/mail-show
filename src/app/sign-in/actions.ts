@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { safeNext } from "@/lib/auth/safe-next";
 import { validateEmail } from "@/lib/auth/validation";
 
 function buildRedirect(qs: Record<string, string | undefined>): string {
@@ -22,8 +23,7 @@ async function siteOrigin(): Promise<string> {
 }
 
 function confirmUrl(origin: string, next: string): string {
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
-  return `${origin}/auth/confirm?next=${encodeURIComponent(safeNext)}`;
+  return `${origin}/auth/confirm?next=${encodeURIComponent(safeNext(next))}`;
 }
 
 export async function signInWithMagicLink(formData: FormData) {
@@ -70,7 +70,7 @@ export async function signInWithPassword(formData: FormData) {
   if (error) {
     redirect(buildRedirect({ error: "Invalid email or password", next }));
   }
-  redirect(next);
+  redirect(safeNext(next));
 }
 
 export async function requestPasswordReset(formData: FormData) {

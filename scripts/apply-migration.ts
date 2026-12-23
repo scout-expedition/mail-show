@@ -2,13 +2,15 @@
  * Apply supabase/migrations/*.sql files to the DATABASE_URL in order.
  * Run: pnpm db:migrate
  *
- * This is an intentionally minimal migrator — no history table, no rollback.
- * It's safe because each migration is idempotent-friendly (creates enums/tables
- * that don't already exist). For more, use supabase-cli or the Supabase MCP.
+ * Local databases only: refuses any non-local host, with no override. It has no
+ * history table and no rollback, and replays every migration from the start, so
+ * it is not safe against a populated database. Prefer `supabase db reset`. To
+ * apply one migration elsewhere, use scripts/apply-migration-file.ts.
  */
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { assertLocalDb } from "./lib/assert-local-db";
 
 async function main() {
   const url = process.env.DATABASE_URL;
@@ -18,6 +20,8 @@ async function main() {
     );
     process.exit(1);
   }
+
+  console.log(`Target host: ${assertLocalDb(url)}`);
 
   const dir = path.resolve(process.cwd(), "supabase", "migrations");
   const files = fs
@@ -47,6 +51,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err?.message ?? err);
   process.exit(1);
 });

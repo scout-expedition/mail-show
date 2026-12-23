@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
+import { safeNext } from "@/lib/auth/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 // Token-hash verification endpoint for Supabase email links (invite, magic
@@ -35,9 +36,5 @@ export async function GET(request: NextRequest) {
     type === "recovery" || type === "invite" || type === "signup"
       ? "/auth/set-password"
       : "/";
-  const next =
-    nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
-      ? nextParam
-      : fallback;
-  return NextResponse.redirect(new URL(next, url));
+  return NextResponse.redirect(new URL(safeNext(nextParam, fallback), url));
 }

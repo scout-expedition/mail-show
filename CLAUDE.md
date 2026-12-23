@@ -14,7 +14,7 @@ Specifically: middleware was renamed to **proxy** — `src/proxy.ts` is the file
 - `pnpm typecheck` — `tsc --noEmit`. Run after every substantive change.
 - `pnpm lint` — eslint (flat config in `eslint.config.mjs`).
 - `pnpm build` — production build.
-- `pnpm db:migrate` — applies every `supabase/migrations/*.sql` in lexical order against `DATABASE_URL`, then runs `supabase/seed.sql` if present. Migrations are intentionally minimal: no history table, no rollback. Each is written to be idempotent-friendly (creates types/tables that don't exist), so running the script repeatedly is safe. For one-off changes prefer the Supabase SQL editor or the Supabase MCP and check the resulting SQL into `supabase/migrations/`.
+- `pnpm db:migrate` — applies every `supabase/migrations/*.sql` in lexical order against `DATABASE_URL`, then runs `supabase/seed.sql` if present. **Local databases only**: it refuses any non-local host, with no override. There is no history table and no rollback, and it replays everything from the start, so don't run it against a populated database; prefer `supabase db reset`. To apply one migration, use `pnpm tsx --env-file=.env.local scripts/apply-migration-file.ts <file.sql>`, which also refuses a non-local host unless `--allow-remote` is passed.
 - `pnpm test` / `pnpm test:int` / `pnpm test:e2e` — unit / integration (server actions, DB views, RLS) / Playwright E2E. Integration + E2E need a local Supabase stack (`supabase start`). CI (`.github/workflows/ci.yml`) runs all three on every PR and on pushes to `main`. Policy + how-to: `docs/testing-protocol.md`.
 
 ### Migration naming
@@ -26,7 +26,7 @@ Older migrations use sequential prefixes `0001`–`0040`. **New migrations must 
 ### Auth + routing
 - Everything user-facing lives under `src/app/(authed)/...` and renders inside `<AppShell>` (`src/components/app-shell.tsx`) — dark control-room layout with left nav and a sticky variable HUD.
 - `src/proxy.ts` (Next 16's renamed middleware) refreshes Supabase session cookies and redirects unauthenticated users.
-- Email allow-list lives in `src/lib/auth/allowlist.ts`, fed by `ALLOWED_EMAILS` / `ALLOWED_EMAIL_DOMAINS` env vars.
+- There is no email allow-list and no admin role: anyone in Supabase `auth.users` is a full member. Server Actions that use the service-role client must call `requireUser()` (`src/lib/auth/require-user.ts`) first.
 
 ### Three Supabase clients
 - `src/lib/supabase/server.ts` — cookie-aware server client; use in Server Components and Server Actions.
@@ -92,6 +92,6 @@ Before starting feature work in either area, read the corresponding plan first.
 
 Hosted on Vercel under the `coreylubos-projects` team. The repo is connected to a Vercel project that deploys **only** the `main` branch — PR preview deployments are disabled via `vercel.json` (`git.deploymentEnabled: { "main": true }`). Merges to `main` build + deploy to production automatically; PRs do nothing on the Vercel side. To temporarily preview a branch, add it to `deploymentEnabled` and push, or use the Redeploy button in the Vercel dashboard.
 
-Env vars live in the Vercel project settings (not in the repo). The proxy + Supabase clients read `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY`. Membership is governed by Supabase `auth.users` directly (no allowlist) — invites/deletes happen at `/settings`.
+Env vars live in the Vercel project settings (not in the repo). The proxy + Supabase clients read `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_SERVICE_ROLE_KEY`. Membership is governed by Supabase `auth.users` directly (no allowlist) — invites/deletes happen at `/settings`.
 
 Auth emails (invite, magic link, password reset) go through **Resend** SMTP — configured in the Supabase dashboard under Auth → SMTP Settings, not in code. The sender currently uses Resend's onboarding domain (`onboarding@resend.dev`); swap to a custom sending domain in a later branch. Setup checklist in `docs/plans/archive/auth-email-reset-plan.md`.

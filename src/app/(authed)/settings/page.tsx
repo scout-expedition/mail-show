@@ -19,6 +19,7 @@ export default async function SettingsPage() {
   let users: UserRow[] = [];
   let usersError: string | null = null;
   try {
+    if (!me.user) throw new Error("Not signed in");
     const service = createSupabaseServiceClient();
     const { data, error } = await service.auth.admin.listUsers({ perPage: 200 });
     if (error) throw error;
