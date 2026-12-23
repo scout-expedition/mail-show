@@ -8,6 +8,7 @@ import {
   makeAnonClient,
   makeTestClient,
   seedStoryline,
+  testName,
 } from "./_helpers";
 
 // Smoke check that RLS is doing its job: anon clients cannot read or write
@@ -115,13 +116,13 @@ describe("RLS via anon client", () => {
   });
 });
 
-describe("views via anon and authenticated clients", () => {
+describe("reads via anon and authenticated clients", () => {
   const anon = makeAnonClient();
   const member = makeAnonClient();
   const sb = makeTestClient();
   let memberId: string | undefined;
 
-  // Seed a row behind every view, so an empty anon result means denied, not empty.
+  // Seed a row behind every relation, so an empty anon result means denied, not empty.
   beforeAll(async () => {
     await cleanupTestData(sb);
     const seed = await seedStoryline(sb, { suffix: "rls-views", days: 1 });
@@ -133,6 +134,13 @@ describe("views via anon and authenticated clients", () => {
       .from("day_report_blocks")
       .insert({ day_id: seed.dayIds[0], kind: "generic", variant: "a", sort_order: 0 });
     if (error) throw new Error(`seed day_report_blocks: ${error.message}`);
+
+    const templates = await sb.from("action_templates").insert({ name: testName("rls-views") });
+    if (templates.error) throw new Error(`seed action_templates: ${templates.error.message}`);
+    const groups = await sb
+      .from("action_template_groups")
+      .insert({ name: testName("rls-views") });
+    if (groups.error) throw new Error(`seed action_template_groups: ${groups.error.message}`);
 
     const credentials = {
       email: `rls-views-${crypto.randomUUID()}@test.dev`,
@@ -156,14 +164,16 @@ describe("views via anon and authenticated clients", () => {
     "sorting_letters_view",
     "day_report_blocks_view",
     "playthrough_variables",
-  ])("should return rows from %s only with a session", async (view) => {
+    "action_templates",
+    "action_template_groups",
+  ])("should return rows from %s only with a session", async (relation) => {
     for (const client of [sb, member]) {
-      const allowed = await client.from(view).select("*").limit(1);
+      const allowed = await client.from(relation).select("*").limit(1);
       expect(allowed.error).toBeNull();
       expect(allowed.data).toHaveLength(1);
     }
 
-    const { data, error } = await anon.from(view).select("*").limit(1);
+    const { data, error } = await anon.from(relation).select("*").limit(1);
     if (!error) expect(data).toEqual([]);
   });
 });
