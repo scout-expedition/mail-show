@@ -1,9 +1,9 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/auth/safe-next";
+import { siteOrigin } from "@/lib/auth/site-origin";
 import { validateEmail } from "@/lib/auth/validation";
 
 function buildRedirect(qs: Record<string, string | undefined>): string {
@@ -13,13 +13,6 @@ function buildRedirect(qs: Record<string, string | undefined>): string {
   }
   const s = params.toString();
   return `/sign-in${s ? `?${s}` : ""}`;
-}
-
-async function siteOrigin(): Promise<string> {
-  const h = await headers();
-  const host = h.get("host") ?? "localhost:3000";
-  const protocol = process.env.NODE_ENV === "production" ? "https" : "http";
-  return `${protocol}://${host}`;
 }
 
 function confirmUrl(origin: string, next: string): string {

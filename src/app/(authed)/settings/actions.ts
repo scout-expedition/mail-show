@@ -1,6 +1,5 @@
 "use server";
 
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import {
   createSupabaseServerClient,
@@ -16,6 +15,7 @@ import { profileFromMetadata } from "@/lib/auth/profile";
 import { pickRandomAvatar } from "@/lib/auth/assign-avatar";
 import { requireUser } from "@/lib/auth/require-user";
 import { safeNext } from "@/lib/auth/safe-next";
+import { siteOrigin } from "@/lib/auth/site-origin";
 
 function parseAvatarFields(formData: FormData): {
   avatar_icon_type: IconType | null;
@@ -34,13 +34,6 @@ function parseAvatarFields(formData: FormData): {
     avatar_icon_value: rawValue ? rawValue : null,
     avatar_color_hex: color,
   };
-}
-
-async function siteOrigin(): Promise<string> {
-  const h = await headers();
-  const host = h.get("host") ?? "localhost:3000";
-  const protocol = process.env.NODE_ENV === "production" ? "https" : "http";
-  return `${protocol}://${host}`;
 }
 
 function confirmUrl(origin: string, next: string): string {
