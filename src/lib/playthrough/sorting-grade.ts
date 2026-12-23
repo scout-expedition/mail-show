@@ -94,7 +94,7 @@ export function ruleContextForLetter(
     recipient_nation: letter.recipient_nation_id
       ? (nationNameById.get(letter.recipient_nation_id) ?? null)
       : null,
-    is_counterfeit: letter.is_counterfeit,
+    stamp_valid: letter.stamp_valid,
     current_day_of_week: dayOfWeek,
   };
 }

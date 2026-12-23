@@ -27,7 +27,7 @@ function letter(patch: Partial<SortingLetterView> = {}): SortingLetterView {
     day_id: DAY_1,
     sort_id: 1,
     storage_location: null,
-    is_counterfeit: false,
+    stamp_valid: true,
     recipient_type: "citizen",
     recipient_citizen_id: null,
     recipient_name: "Ada Byron Lovelace",

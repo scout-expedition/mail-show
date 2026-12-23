@@ -77,9 +77,9 @@ export function PhaseSorting({
             Sorting — {day.identifier}
             {day.name ? ` — ${day.name}` : ""}
           </div>
-          <p className="text-xs text-muted-foreground/70">
-            Sort each letter according to the rules below. Most recently
-            implemented rule takes precedence on conflict.
+          <p className="max-w-prose text-xs text-muted-foreground/70">
+            Drag the top letter onto a slot, or click a slot to file it. Most
+            recently implemented rule takes precedence on conflict.
           </p>
         </div>
         {/* Timer slot (Track A) */}
@@ -103,9 +103,20 @@ export function PhaseSorting({
               return (
                 <div
                   key={letter.id}
+                  // Only the top letter drags. That keeps the drop targets
+                  // payload-free — whatever lands on a slot is by definition
+                  // the letter the player is holding.
+                  draggable={isTop && Boolean(onFileLetter)}
+                  onDragStart={(e) => {
+                    // Firefox aborts a drag that carries no data.
+                    e.dataTransfer.setData("text/plain", letter.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
                   className={cn(
                     "absolute inset-0",
-                    !isTop && "pointer-events-none"
+                    isTop
+                      ? onFileLetter && "cursor-grab active:cursor-grabbing"
+                      : "pointer-events-none"
                   )}
                   style={{
                     transform: `translate(${idx * 6}px, ${idx * 6}px) rotate(${

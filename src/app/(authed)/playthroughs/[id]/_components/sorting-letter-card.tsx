@@ -2,8 +2,8 @@
 //
 // Layout mirrors a real envelope: sender in the small upper-left corner,
 // recipient centered and largest, a nation-colored stamp upper-right.
-// `is_counterfeit` is deliberately never rendered here — spotting it is the
-// player's job, not the UI's.
+// `stamp_valid` is deliberately never rendered here — spotting a bad stamp is
+// the player's job, not the UI's.
 
 import type { IconType } from "@/lib/db/enums";
 import { IconDisplay } from "@/components/icon-display";
