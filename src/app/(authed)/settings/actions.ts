@@ -14,6 +14,8 @@ import {
 import { ICON_TYPES, type IconType } from "@/lib/db/enums";
 import { profileFromMetadata } from "@/lib/auth/profile";
 import { pickRandomAvatar } from "@/lib/auth/assign-avatar";
+import { requireUser } from "@/lib/auth/require-user";
+import { safeNext } from "@/lib/auth/safe-next";
 
 function parseAvatarFields(formData: FormData): {
   avatar_icon_type: IconType | null;
@@ -42,8 +44,7 @@ async function siteOrigin(): Promise<string> {
 }
 
 function confirmUrl(origin: string, next: string): string {
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/";
-  return `${origin}/auth/confirm?next=${encodeURIComponent(safeNext)}`;
+  return `${origin}/auth/confirm?next=${encodeURIComponent(safeNext(next))}`;
 }
 
 export type InviteState =
@@ -55,6 +56,15 @@ export async function inviteUser(
   _prev: InviteState,
   formData: FormData
 ): Promise<InviteState> {
+  try {
+    await requireUser();
+  } catch (e) {
+    return {
+      status: "error",
+      error: e instanceof Error ? e.message : "Not signed in",
+    };
+  }
+
   const check = validateEmail(formData.get("email"));
   if (!check.ok) return { status: "error", error: check.error };
 
@@ -80,13 +90,14 @@ export async function inviteUser(
 }
 
 export async function adminResetPassword(formData: FormData) {
+  const { supabase } = await requireUser();
+
   const check = validateEmail(formData.get("email"));
   if (!check.ok) throw new Error(check.error);
 
   const origin = await siteOrigin();
   const redirectTo = confirmUrl(origin, "/auth/set-password");
 
-  const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.resetPasswordForEmail(check.email, {
     redirectTo,
   });
@@ -94,13 +105,14 @@ export async function adminResetPassword(formData: FormData) {
 }
 
 export async function adminSendMagicLink(formData: FormData) {
+  const { supabase } = await requireUser();
+
   const check = validateEmail(formData.get("email"));
   if (!check.ok) throw new Error(check.error);
 
   const origin = await siteOrigin();
   const emailRedirectTo = confirmUrl(origin, "/");
 
-  const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithOtp({
     email: check.email,
     options: {
@@ -175,6 +187,8 @@ export async function updateOwnProfile(formData: FormData) {
 }
 
 export async function adminUpdateUserDisplayName(formData: FormData) {
+  await requireUser();
+
   const userId = String(formData.get("userId") ?? "");
   if (!userId) throw new Error("Missing userId");
   const display_name = String(formData.get("display_name") ?? "").trim();
@@ -199,6 +213,8 @@ export async function adminUpdateUserDisplayName(formData: FormData) {
 }
 
 export async function adminUpdateUserAvatar(formData: FormData) {
+  await requireUser();
+
   const userId = String(formData.get("userId") ?? "");
   if (!userId) throw new Error("Missing userId");
   const avatar = parseAvatarFields(formData);
@@ -223,14 +239,12 @@ export async function adminUpdateUserAvatar(formData: FormData) {
 }
 
 export async function deleteUser(formData: FormData) {
+  const { user } = await requireUser();
+
   const targetUserId = String(formData.get("userId") ?? "");
   if (!targetUserId) throw new Error("Missing userId");
 
-  const server = await createSupabaseServerClient();
-  const { data: me } = await server.auth.getUser();
-  const currentUserId = me.user?.id;
-  if (!currentUserId) throw new Error("Not signed in");
-  if (!canDeleteUser(currentUserId, targetUserId)) {
+  if (!canDeleteUser(user.id, targetUserId)) {
     throw new Error("You can't delete your own account here");
   }
 

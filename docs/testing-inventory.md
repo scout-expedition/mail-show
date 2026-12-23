@@ -83,8 +83,9 @@ headroom at a glance:
 `enums.ts` carries one untested helper and `days.ts` is a tiny barrel; the
 other lib subdirs have 4–8 points of headroom.
 
-Integration thresholds are global only — two files (`auth/set-password/actions.ts`,
-`sign-in/actions.ts`) sit at 0% (would need a GoTrue session harness), and the
+Integration thresholds are global only — `auth/set-password/actions.ts`
+sits at 0% (would need a GoTrue session harness), `sign-in/actions.ts` covers
+only its redirect handling, and the
 giant `inspection/letters/actions.ts` is 13.5% (core flows covered, long tail
 not). Pinning per-file would either get circumvented or be aspirational.
 

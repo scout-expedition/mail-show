@@ -24,7 +24,7 @@ Plan file: `~/.claude/plans/quiet-snuggling-boot.md`.
 
 - Next.js 16 (App Router, Server Components + Server Actions), TypeScript
 - Tailwind CSS 4 + bespoke dark-mode tokens for the control room
-- Supabase: Postgres + Auth (magic links, email allow-list) + RLS
+- Supabase: Postgres + Auth (magic links, passwords; membership is `auth.users`) + RLS
 - React Flow (`@xyflow/react`) for the narrative graph
 - React-hook-form / zod for form validation when needed
 
@@ -35,21 +35,17 @@ Plan file: `~/.claude/plans/quiet-snuggling-boot.md`.
    pnpm install
    ```
 2. **Create `.env.local`** from `.env.local.example` and fill in:
-   - `NEXT_PUBLIC_SUPABASE_URL` — `https://qleuihyqfpnectqcqagx.supabase.co`
-     (project `mail-show` in org *Scout Expedition Co*).
-   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — anon key from
-     [project API settings](https://supabase.com/dashboard/project/qleuihyqfpnectqcqagx/settings/api).
-   - `SUPABASE_SERVICE_ROLE_KEY` — service-role key, server-only.
-   - `DATABASE_URL` —
-     `postgresql://postgres:<password>@db.qleuihyqfpnectqcqagx.supabase.co:5432/postgres`
-   - `ALLOWED_EMAILS` — comma-separated list of emails that may sign in.
-   - `ALLOWED_EMAIL_DOMAINS` — comma-separated list (optional).
-3. **Apply schema migration** (one-time):
+   - Run `supabase start`; the example's URLs already point at that local stack.
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SERVICE_ROLE_KEY` —
+     the publishable and secret keys printed by `supabase status`.
+   - Hosted values point the app at production data. Don't use them here.
+3. **Schema**: `supabase start` applies every migration and the seed. To rebuild
+   the local database after a schema change:
    ```bash
-   pnpm db:migrate
+   supabase db reset
    ```
-   This applies `supabase/migrations/0001_init.sql` and seeds the five nations.
-   Alternative: paste the SQL into the Supabase SQL editor.
+   `pnpm db:migrate` replays every migration against `DATABASE_URL`. It refuses
+   any non-local host and is not safe on a populated database.
 4. **Dev server**
    ```bash
    pnpm dev
@@ -88,7 +84,7 @@ Database views do the heavy lifting:
 
 ## Verification (manual smoke test)
 
-After `pnpm db:migrate` + `pnpm dev` and signing in:
+After `supabase start` + `pnpm dev` and signing in:
 
 1. **Reference data** — Nations page should already have 5 seeded rows.
    Add cities and citizens.

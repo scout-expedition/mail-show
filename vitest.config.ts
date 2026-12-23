@@ -4,7 +4,7 @@ import path from "node:path";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
-// Unit tests: pure logic in src/lib and component tests colocated next to
+// Unit tests: pure logic in src/lib and scripts/lib, and component tests colocated next to
 // source. No DB, no network. Integration tests live in vitest.integration.config.ts.
 export default defineConfig({
   resolve: {
@@ -14,7 +14,7 @@ export default defineConfig({
     // Default to node; component tests opt into jsdom with a top-of-file
     // `// @vitest-environment jsdom` comment (Vitest 4 dropped environmentMatchGlobs).
     environment: "node",
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "scripts/**/*.test.ts"],
     exclude: [
       "node_modules",
       ".next",

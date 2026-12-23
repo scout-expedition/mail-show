@@ -47,6 +47,14 @@ describe("RLS via anon client", () => {
     }
   );
 
+  it("should deny anon execution of reconcile_piece_group", async () => {
+    const { error } = await anon.rpc("reconcile_piece_group", {
+      p_letter_group_id: "00000000-0000-0000-0000-000000000000",
+      p_variant: "a",
+    });
+    expect(error?.code).toBe("42501");
+  });
+
   it("should reject anon inserts into letter_groups", async () => {
     // Use a known-bogus storyline_id; if RLS lets the insert through it
     // would fail on FK violation; if RLS blocks it, the error code differs.

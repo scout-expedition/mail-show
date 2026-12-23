@@ -34,9 +34,9 @@ export default defineConfig({
       include: ["src/app/**/actions.ts"],
       exclude: ["**/*.test.*", "**/types.ts"],
       // Regression ratchet — floors are set slightly below the measured
-      // baseline (see docs/testing-inventory.md). auth/set-password and
-      // sign-in remain 0% (need GoTrue session manipulation we don't have a
-      // harness for). The giant inspection/letters/actions.ts and the new
+      // baseline (see docs/testing-inventory.md). auth/set-password
+      // remains 0% (needs GoTrue session manipulation we don't have a harness
+      // for). The giant inspection/letters/actions.ts and the new
       // endings/smart-variables/actions.ts got dedicated piece-group /
       // smart-variable coverage, lifting the global baseline to
       // 59.25 / 49.94 / 60.62 / 64.13 — floors raised to lock that in.

@@ -1,3 +1,6 @@
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+overrides:
+  # 7.1.x reports 27 new errors in existing editor code; remove once those are fixed.
+  eslint-config-next>eslint-plugin-react-hooks: 7.0.1

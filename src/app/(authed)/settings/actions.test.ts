@@ -11,14 +11,25 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
 }));
 
+const session = vi.hoisted(() => ({
+  user: null as { id: string } | null,
+  createServiceClient: vi.fn(),
+}));
+
+// The harness has no GoTrue session, so getUser() reports `session.user`.
+// Everything else on the client hits the test instance.
 vi.mock("@/lib/supabase/server", async () => {
   const { makeTestClient } = await import(
     "../../../../tests/integration/_helpers"
   );
   const client = makeTestClient();
+  vi.spyOn(client.auth, "getUser").mockImplementation(
+    async () => ({ data: { user: session.user }, error: null }) as never
+  );
+  session.createServiceClient.mockImplementation(() => client);
   return {
     createSupabaseServerClient: async () => client,
-    createSupabaseServiceClient: () => client,
+    createSupabaseServiceClient: session.createServiceClient,
   };
 });
 
@@ -55,17 +66,62 @@ async function deleteUserById(userId: string | null | undefined) {
   await sb.auth.admin.deleteUser(userId);
 }
 
+const SIGNED_IN_ID = "00000000-0000-0000-0000-000000000001";
+
 beforeEach(() => {
   vi.mocked(revalidatePath).mockClear();
+  session.createServiceClient.mockClear();
+  session.user = { id: SIGNED_IN_ID };
+});
+
+describe("when no user is signed in", () => {
+  beforeEach(() => {
+    session.user = null;
+  });
+
+  function validForm(): FormData {
+    const fd = new FormData();
+    fd.set("email", "victim@example.com");
+    fd.set("userId", "00000000-0000-0000-0000-000000000002");
+    fd.set("display_name", "Hijacked");
+    return fd;
+  }
+
+  const throwing = {
+    adminResetPassword,
+    adminSendMagicLink,
+    adminUpdateUserDisplayName,
+    adminUpdateUserAvatar,
+    deleteUser,
+  };
+
+  describe.each(Object.entries(throwing))("%s", (_name, action) => {
+    it.each([
+      ["valid", validForm],
+      ["empty", () => new FormData()],
+    ])("should reject %s input before creating the service client", async (_kind, make) => {
+      await expect(action(make())).rejects.toThrow("Not signed in");
+      expect(session.createServiceClient).not.toHaveBeenCalled();
+      expect(revalidatePath).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ["valid", validForm],
+    ["empty", () => new FormData()],
+  ])("inviteUser should return an error state for %s input", async (_kind, make) => {
+    await expect(inviteUser({ status: "idle" }, make())).resolves.toEqual({
+      status: "error",
+      error: "Not signed in",
+    });
+    expect(session.createServiceClient).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
 });
 
 // NOTE: `changeOwnPassword` and `updateOwnProfile` are intentionally NOT
-// covered here. Both require a signed-in user (they call
-// `supabase.auth.getUser()` and read `me.user.email` / `me.user.id`). The
-// mocked `createSupabaseServerClient` returns a service-role client with no
-// session — `getUser()` resolves `{ user: null }`, so both actions short-
-// circuit on "Not signed in". Half-mocking around that would only re-test the
-// mock. These paths are exercised end-to-end in `tests/e2e/auth-users.spec.ts`.
+// covered here. Both write through the signed-in user's own GoTrue session,
+// which this harness only stubs at `getUser()`. These paths are exercised end-to-end in `tests/e2e/auth-users.spec.ts`.
 
 describe("inviteUser", () => {
   it("should create a new auth user, revalidate /settings, and return success state", async () => {
@@ -308,12 +364,16 @@ describe("deleteUser", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  it("should refuse to run with no signed-in user (service-role client returns no session)", async () => {
-    // The mocked createSupabaseServerClient is service-role with no session,
-    // so server.auth.getUser() resolves { user: null } and the action bails
-    // out before touching auth.admin.deleteUser. This is the only path the
-    // harness can exercise; the canDeleteUser self-delete guard requires a
-    // real session and is covered in tests/e2e/auth-users.spec.ts.
+  it("should refuse to delete the signed-in user's own account", async () => {
+    const fd = new FormData();
+    fd.set("userId", SIGNED_IN_ID);
+
+    await expect(deleteUser(fd)).rejects.toThrow(/your own account/i);
+    expect(session.createServiceClient).not.toHaveBeenCalled();
+  });
+
+  it("should leave the target user in place when no one is signed in", async () => {
+    session.user = null;
     const email = makeTestEmail("delete-noauth");
     const { data: created, error: createErr } = await sb.auth.admin.createUser({
       email,
