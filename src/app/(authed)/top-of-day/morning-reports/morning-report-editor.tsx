@@ -43,6 +43,7 @@ import {
   type MorningCollapseMode,
 } from "./_lib/collapse";
 import { PreviewView } from "./preview-view";
+import { buildMiddleItems } from "./_lib/build-middle-items";
 import {
   createGenericReportBlock,
   renumberGenericReportBlocks,
@@ -195,35 +196,6 @@ export function MorningReportEditor({
     () => new Map(templates.map((t) => [t.id, t])),
     [templates]
   );
-  const lgById = useMemo(
-    () => new Map(letterGroups.map((g) => [g.id, g])),
-    [letterGroups]
-  );
-  const reportGroupByLG = useMemo(
-    () => new Map(reportGroups.map((rg) => [rg.letter_group_id, rg])),
-    [reportGroups]
-  );
-
-  const landingSegments = useMemo(
-    () => segments.filter((s) => s.effective_day_id === day.id),
-    [segments, day.id]
-  );
-  const segmentsByLG = useMemo(() => {
-    const m = new Map<string, ReportSegmentView[]>();
-    for (const s of landingSegments) {
-      const arr = m.get(s.letter_group_id) ?? [];
-      arr.push(s);
-      m.set(s.letter_group_id, arr);
-    }
-    for (const arr of m.values()) {
-      arr.sort(
-        (a, b) =>
-          a.sort_order - b.sort_order || a.variant.localeCompare(b.variant)
-      );
-    }
-    return m;
-  }, [landingSegments]);
-
   const triggersBySegment = useMemo(() => {
     const m = new Map<string, Trigger[]>();
     for (const a of actions) {
@@ -254,67 +226,18 @@ export function MorningReportEditor({
   }, [actions, lettersById, templatesById, storylinesById]);
 
   // --- middle items: stored blocks + derived letter-group anchors --------
-  const middleItems = useMemo<MiddleItem[]>(() => {
-    const landingLGIds = new Set(landingSegments.map((s) => s.letter_group_id));
-    const items: MiddleItem[] = [];
-    const anchored = new Set<string>();
-    let maxSort = -1;
-    for (const b of blocks) {
-      maxSort = Math.max(maxSort, b.sort_order);
-      if (b.kind === "generic") {
-        items.push({
-          kind: "generic",
-          dragId: b.id,
-          sortOrder: b.sort_order,
-          block: b,
-        });
-      } else if (b.kind === "letter_group" && b.letter_group_id) {
-        if (!landingLGIds.has(b.letter_group_id)) continue; // stale anchor
-        const lg = lgById.get(b.letter_group_id);
-        if (!lg) continue;
-        anchored.add(b.letter_group_id);
-        items.push({
-          kind: "letter_group",
-          dragId: b.id,
-          sortOrder: b.sort_order,
-          anchorId: b.id,
-          letterGroup: lg,
-          storyline: storylinesById.get(lg.storyline_id),
-          segments: segmentsByLG.get(lg.id) ?? [],
-        });
-      }
-    }
-    const unanchored = [...landingLGIds]
-      .filter((id) => !anchored.has(id))
-      .map((id) => lgById.get(id))
-      .filter((g): g is LetterGroup => Boolean(g))
-      .sort(
-        (a, b) =>
-          (reportGroupByLG.get(a.id)?.display_order ?? 0) -
-            (reportGroupByLG.get(b.id)?.display_order ?? 0) ||
-          a.sequence - b.sequence
-      );
-    unanchored.forEach((lg, i) => {
-      items.push({
-        kind: "letter_group",
-        dragId: `lg:${lg.id}`,
-        sortOrder: maxSort + 1 + i,
-        anchorId: null,
-        letterGroup: lg,
-        storyline: storylinesById.get(lg.storyline_id),
-        segments: segmentsByLG.get(lg.id) ?? [],
-      });
-    });
-    items.sort((a, b) => a.sortOrder - b.sortOrder);
-    return items;
-  }, [
-    blocks,
-    landingSegments,
-    segmentsByLG,
-    lgById,
-    storylinesById,
-    reportGroupByLG,
-  ]);
+  const middleItems = useMemo<MiddleItem[]>(
+    () =>
+      buildMiddleItems({
+        dayId: day.id,
+        blocks,
+        segments,
+        letterGroups,
+        reportGroups,
+        storylines,
+      }),
+    [day.id, blocks, segments, letterGroups, reportGroups, storylines]
+  );
 
   // --- optimistic reorder ------------------------------------------------
   // `optimistic` holds a drag-reordered dragId list for instant feedback,

@@ -21,6 +21,7 @@ import type {
   SortingRuleCondition,
   Storyline,
 } from "@/lib/db/types";
+import type { MiddleItem } from "@/app/(authed)/top-of-day/morning-reports/_lib/middle-item";
 import {
   advancePhase,
   fileSortingLetter,
@@ -49,6 +50,13 @@ type InspectionPhaseData = {
   actionsByLetter: Record<string, ActionRow[]>;
   templates: ActionTemplate[];
   storylines: Storyline[];
+  chosenActionByLetter: Record<string, string>;
+};
+
+type TopOfDayData = {
+  items: MiddleItem[];
+  actions: ActionRow[];
+  templates: ActionTemplate[];
   chosenActionByLetter: Record<string, string>;
 };
 
@@ -94,6 +102,7 @@ export function PlayModeShell({
   phaseLogs,
   sortingPhaseData,
   inspectionPhaseData,
+  topOfDayData,
   endingData,
   nations,
   dayActions,
@@ -112,6 +121,7 @@ export function PlayModeShell({
   phaseLogs: PlaythroughPhaseLog[];
   sortingPhaseData: SortingPhaseData;
   inspectionPhaseData: InspectionPhaseData;
+  topOfDayData: TopOfDayData;
   endingData: EndingData | null;
   /** Nation rows, for canonical affinity icons + colors. */
   nations: Nation[];
@@ -150,6 +160,7 @@ export function PlayModeShell({
         phaseLogs={phaseLogs}
         sortingPhaseData={sortingPhaseData}
         inspectionPhaseData={inspectionPhaseData}
+        topOfDayData={topOfDayData}
         endingData={endingData}
         nations={nations}
         dayActions={dayActions}
@@ -192,6 +203,7 @@ function PlayModeBody({
   phaseLogs,
   sortingPhaseData,
   inspectionPhaseData,
+  topOfDayData,
   endingData,
   nations,
   dayActions,
@@ -207,6 +219,7 @@ function PlayModeBody({
   phaseLogs: PlaythroughPhaseLog[];
   sortingPhaseData: SortingPhaseData;
   inspectionPhaseData: InspectionPhaseData;
+  topOfDayData: TopOfDayData;
   endingData: EndingData | null;
   nations: Nation[];
   dayActions: ActionRow[];
@@ -320,6 +333,7 @@ function PlayModeBody({
             atPastPhase={atPastPhase}
             sortingPhaseData={sortingPhaseData}
             inspectionPhaseData={inspectionPhaseData}
+            topOfDayData={topOfDayData}
             nations={nations}
             dayActions={dayActions}
             sortingGameData={sortingGameData}
@@ -352,6 +366,7 @@ function PhaseContent({
   atPastPhase,
   sortingPhaseData,
   inspectionPhaseData,
+  topOfDayData,
   nations,
   dayActions,
   sortingGameData,
@@ -365,6 +380,7 @@ function PhaseContent({
   atPastPhase: boolean;
   sortingPhaseData: SortingPhaseData;
   inspectionPhaseData: InspectionPhaseData;
+  topOfDayData: TopOfDayData;
   nations: Nation[];
   dayActions: ActionRow[];
   sortingGameData: SortingGameData;
@@ -389,10 +405,10 @@ function PhaseContent({
         <div className="flex flex-col gap-6">
           <PhaseTopOfDay
             day={currentDay}
-            items={[]}
-            actions={[]}
-            templates={[]}
-            chosenActionByLetter={{}}
+            items={topOfDayData.items}
+            actions={topOfDayData.actions}
+            templates={topOfDayData.templates}
+            chosenActionByLetter={topOfDayData.chosenActionByLetter}
           />
           {advanceButton ? (
             <div className="flex justify-end">{advanceButton}</div>

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { profileFromMetadata } from "@/lib/auth/profile";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { buildMiddleItems } from "@/app/(authed)/top-of-day/morning-reports/_lib/build-middle-items";
 import { evaluatePlaythroughEnding } from "@/lib/playthrough/ending-inputs";
 import { activeRulesForDay } from "@/lib/playthrough/sorting-rules";
 import { gradeSortingAnswers } from "@/lib/playthrough/sorting-grade";
@@ -8,6 +9,8 @@ import type {
   ActionRow,
   ActionTemplate,
   Day,
+  DayReportBlockView,
+  LetterGroup,
   Nation,
   PlaythroughPrepCheck,
   PlaythroughSortingAnswer,
@@ -17,6 +20,7 @@ import type {
   PlaythroughDeliveredLetter,
   PlaythroughPhaseLog,
   PlaythroughVariables,
+  ReportGroup,
   ReportSegmentView,
   SortingRule,
   SortingRuleCondition,
@@ -70,6 +74,10 @@ export default async function PlaythroughDetail({
     { data: sortingLettersData },
     { data: sortingAnswersData },
     { data: prepChecksData },
+    { data: dayBlocksData },
+    { data: reportSegmentsData },
+    { data: letterGroupsData },
+    { data: reportGroupsData },
   ] = await Promise.all([
     playthrough.current_day_id
       ? supabase
@@ -120,6 +128,22 @@ export default async function PlaythroughDetail({
       .from("playthrough_prep_checks")
       .select("*")
       .eq("playthrough_id", id),
+    playthrough.current_day_id
+      ? supabase
+          .from("day_report_blocks_view")
+          .select("*")
+          .eq("day_id", playthrough.current_day_id)
+          .order("sort_order")
+      : Promise.resolve({ data: [] }),
+    playthrough.current_day_id
+      ? supabase
+          .from("report_segments_view")
+          .select("*")
+          .eq("effective_day_id", playthrough.current_day_id)
+          .order("sort_order")
+      : Promise.resolve({ data: [] }),
+    supabase.from("letter_groups").select("*"),
+    supabase.from("report_groups").select("*").order("display_order"),
   ]);
 
   const currentDay = (dayData as Day | null) ?? null;
@@ -147,6 +171,16 @@ export default async function PlaythroughDetail({
   const delivered = (deliveredData ?? []) as PlaythroughDeliveredLetter[];
   const templates = (templatesData ?? []) as ActionTemplate[];
   const storylines = (storylinesData ?? []) as Storyline[];
+  const topOfDayItems = playthrough.current_day_id
+    ? buildMiddleItems({
+        dayId: playthrough.current_day_id,
+        blocks: (dayBlocksData ?? []) as DayReportBlockView[],
+        segments: (reportSegmentsData ?? []) as ReportSegmentView[],
+        letterGroups: (letterGroupsData ?? []) as LetterGroup[],
+        reportGroups: (reportGroupsData ?? []) as ReportGroup[],
+        storylines,
+      })
+    : [];
   const choices = (choicesData ?? []) as PlaythroughActionChoice[];
 
   const allActions = (actionsData ?? []) as ActionRow[];
@@ -349,6 +383,12 @@ export default async function PlaythroughDetail({
         actionsByLetter,
         templates,
         storylines,
+        chosenActionByLetter,
+      }}
+      topOfDayData={{
+        items: topOfDayItems,
+        actions: allActions,
+        templates,
         chosenActionByLetter,
       }}
       endingData={endingData}
