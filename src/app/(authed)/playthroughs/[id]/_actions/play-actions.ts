@@ -306,7 +306,7 @@ export async function restartPhaseTimer(
   // Read current total_paused_ms to compute the new value.
   const { data: playthrough, error: fetchError } = await supabase
     .from("playthroughs")
-    .select("total_paused_ms")
+    .select("total_paused_ms, paused_at")
     .eq("id", id)
     .single();
 
@@ -318,12 +318,14 @@ export async function restartPhaseTimer(
   const newTotalPausedMs =
     playthrough.total_paused_ms + Math.round(Math.max(0, elapsedPhaseMs));
 
+  const restartedAt = new Date().toISOString();
   const { error } = await supabase
     .from("playthroughs")
     .update({
-      phase_started_at: new Date().toISOString(),
+      phase_started_at: restartedAt,
       phase_total_paused_ms: 0,
-      phase_paused_at: null,
+      // A paused run stays paused, and resume needs a phase pause start.
+      phase_paused_at: playthrough.paused_at === null ? null : restartedAt,
       total_paused_ms: newTotalPausedMs,
     })
     .eq("id", id);
@@ -391,9 +393,18 @@ export async function advancePhase(
   // sorting grade needs to know which day's letters to score.
   const { data: before } = await supabase
     .from("playthroughs")
-    .select("current_day_id")
+    .select("current_day_id, current_phase, paused_at")
     .eq("id", id)
     .maybeSingle();
+
+  // `advance_phase` clears only the phase pause, which would leave a paused
+  // run unable to resume, so resume first. A stale tab leaves the pause alone.
+  if (before?.paused_at && before.current_phase === expectedPhase) {
+    const { error: resumeError } = await supabase.rpc("resume_playthrough", {
+      p_id: id,
+    });
+    if (resumeError) throw new Error(resumeError.message);
+  }
 
   const { data, error } = await supabase.rpc("advance_phase", {
     p_id: id,

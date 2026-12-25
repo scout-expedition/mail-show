@@ -34,9 +34,13 @@ import {
   updatePlaythrough,
 } from "./actions";
 import {
+  advancePhase,
   chooseAction,
   clearChoice,
+  goToPhase,
+  pauseGame,
   restartPhaseTimer,
+  resumeGame,
 } from "./[id]/_actions/play-actions";
 
 const sb = makeTestClient();
@@ -406,5 +410,116 @@ describe("restartPhaseTimer", () => {
     expect(data?.total_paused_ms).toBe(188751);
     expect(data?.phase_total_paused_ms).toBe(0);
     expect(data?.phase_paused_at).toBeNull();
+  });
+});
+
+const PAUSE_MS = 300;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function seedRunningPlaythrough(suffix: string): Promise<{
+  playthroughId: string;
+  dayIds: string[];
+}> {
+  const { dayIds } = await seedStoryline(sb, {
+    suffix,
+    days: 2,
+    abbreviation: "Z",
+  });
+  const playthroughId = await addPlaythrough(sb, { suffix });
+  const startedAt = new Date(Date.now() - 60_000).toISOString();
+  const { error } = await sb
+    .from("playthroughs")
+    .update({
+      started: true,
+      started_at: startedAt,
+      phase_started_at: startedAt,
+      current_day_id: dayIds[0],
+      current_phase: "sorting",
+      furthest_day_id: dayIds[0],
+      furthest_phase: "sorting",
+    })
+    .eq("id", playthroughId);
+  if (error) throw new Error(`seed running playthrough: ${error.message}`);
+  return { playthroughId, dayIds };
+}
+
+async function readRun(id: string) {
+  const { data, error } = await sb
+    .from("playthroughs")
+    .select(
+      "current_day_id, current_phase, paused_at, phase_paused_at, total_paused_ms, phase_total_paused_ms"
+    )
+    .eq("id", id)
+    .single();
+  if (error) throw new Error(`readRun: ${error.message}`);
+  return data;
+}
+
+function expectResumed(
+  run: Awaited<ReturnType<typeof readRun>>,
+  minGamePauseMs: number
+) {
+  expect(run.paused_at).toBeNull();
+  expect(run.phase_paused_at).toBeNull();
+  expect(run.total_paused_ms).toBeGreaterThanOrEqual(minGamePauseMs);
+  expect(run.total_paused_ms).toBeLessThan(30_000);
+  // App and database clocks can differ by a little.
+  expect(Math.abs(run.phase_total_paused_ms)).toBeLessThan(30_000);
+}
+
+describe("resuming after the phase timer changed while paused", () => {
+  it("should resume after advancing the phase while paused", async () => {
+    const { playthroughId } = await seedRunningPlaythrough("paused-advance");
+
+    await pauseGame(playthroughId);
+    await sleep(PAUSE_MS);
+    await advancePhase(playthroughId, "sorting");
+    await resumeGame(playthroughId);
+
+    const run = await readRun(playthroughId);
+    expect(run.current_phase).toBe("inspection");
+    expectResumed(run, PAUSE_MS - 50);
+  });
+
+  it("should resume after going back, returning and advancing", async () => {
+    const { playthroughId, dayIds } = await seedRunningPlaythrough("back-advance");
+
+    await goToPhase(playthroughId, dayIds[0], "top_of_day");
+    await sleep(PAUSE_MS);
+    await goToPhase(playthroughId, dayIds[0], "sorting");
+    await advancePhase(playthroughId, "sorting");
+    await resumeGame(playthroughId);
+
+    const run = await readRun(playthroughId);
+    expect(run.current_phase).toBe("inspection");
+    expectResumed(run, PAUSE_MS - 50);
+  });
+
+  it("should resume after restarting the phase timer while paused", async () => {
+    const { playthroughId } = await seedRunningPlaythrough("paused-restart");
+
+    await pauseGame(playthroughId);
+    await restartPhaseTimer(playthroughId, 1000);
+
+    const paused = await readRun(playthroughId);
+    expect(paused.paused_at).not.toBeNull();
+    expect(paused.phase_paused_at).not.toBeNull();
+
+    await sleep(PAUSE_MS);
+    await resumeGame(playthroughId);
+
+    // 1000 ms restart credit plus the pause itself.
+    expectResumed(await readRun(playthroughId), 1000 + PAUSE_MS - 50);
+  });
+
+  it("should stay paused when a stale tab advances", async () => {
+    const { playthroughId } = await seedRunningPlaythrough("stale-advance");
+
+    await pauseGame(playthroughId);
+    await advancePhase(playthroughId, "top_of_day");
+
+    const run = await readRun(playthroughId);
+    expect(run.current_phase).toBe("sorting");
+    expect(run.paused_at).not.toBeNull();
   });
 });
