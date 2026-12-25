@@ -28,8 +28,8 @@ begin
   end loop;
 end $$;
 
--- Functions whose bodies have not been schema-qualified: pin the path to
--- public so unqualified references keep resolving.
+-- These three also schema-qualify their references; their path is pinned to
+-- public rather than emptied, as a conservative choice.
 do $$
 declare
   fn regprocedure;
