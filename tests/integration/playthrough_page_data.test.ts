@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ComponentProps, ReactElement } from "react";
 import type { PlayModeShell } from "@/app/(authed)/playthroughs/[id]/_components/play-mode-shell";
 import {
+  addLetters,
   addPlaythrough,
   addRule,
   addRuleCondition,
@@ -95,6 +96,32 @@ describe("playthrough page data", () => {
       expect(sortingAccuracy?.misses).toEqual([
         { contentId: "S9000-02", expected: "slot 3", actual: "nothing" },
         { contentId: "S9000-03", expected: "slot 3", actual: "nothing" },
+      ]);
+    });
+  });
+
+  describe("prep checklist", () => {
+    it("should list the next day's scheduled inspection letters", async () => {
+      const seed = await seedStoryline(sb, {
+        suffix: "page-prep",
+        days: 2,
+        abbreviation: "Q",
+      });
+      const [today, tomorrow] = seed.dayIds;
+      const [, nextDayLetter] = await addLetters(sb, {
+        groupId: seed.groupId,
+        count: 2,
+        deliveryOverrides: [null, tomorrow],
+      });
+      const playthroughId = await addPlaythrough(sb, {
+        suffix: "page-prep",
+        currentDayId: today,
+      });
+
+      const { prepData } = await loadPage(playthroughId);
+
+      expect(prepData.inspectionItems.map((i) => i.id)).toEqual([
+        nextDayLetter,
       ]);
     });
   });

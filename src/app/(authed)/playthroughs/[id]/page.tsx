@@ -13,6 +13,7 @@ import type {
   ActionTemplate,
   Day,
   DayReportBlockView,
+  InspectionLetterView,
   LetterGroup,
   Nation,
   PlaythroughPrepCheck,
@@ -81,6 +82,7 @@ export default async function PlaythroughDetail({
     { data: reportSegmentsData },
     { data: letterGroupsData },
     { data: reportGroupsData },
+    { data: inspectionLettersData },
   ] = await Promise.all([
     playthrough.current_day_id
       ? supabase
@@ -147,6 +149,14 @@ export default async function PlaythroughDetail({
       : Promise.resolve({ data: [] }),
     supabase.from("letter_groups").select("*"),
     supabase.from("report_groups").select("*").order("display_order"),
+    // The delivered view only schedules the current day, so the prep window
+    // reads the next day's letters from here.
+    supabase
+      .from("inspection_letters_view")
+      .select("id, content_id, summary, effective_day_id")
+      .order("storyline_abbreviation")
+      .order("group_sequence")
+      .order("content_id"),
   ]);
 
   const currentDay = (dayData as Day | null) ?? null;
@@ -249,8 +259,12 @@ export default async function PlaythroughDetail({
   const nextDaySortingLetters = nextDay
     ? allSortingLetters.filter((l) => l.day_id === nextDay.id)
     : [];
+  const inspectionLetters = (inspectionLettersData ?? []) as Pick<
+    InspectionLetterView,
+    "id" | "content_id" | "summary" | "effective_day_id"
+  >[];
   const nextDayInspectionLetters = nextDay
-    ? delivered.filter((l) => l.effective_day_id === nextDay.id)
+    ? inspectionLetters.filter((l) => l.effective_day_id === nextDay.id)
     : [];
   const currentDayInspectionLetterIds = delivered
     .filter((l) => l.effective_day_id === currentDay?.id)
