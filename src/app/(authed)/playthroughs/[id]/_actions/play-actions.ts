@@ -181,12 +181,13 @@ export async function startPlaythrough(id: string): Promise<void> {
 
   if (dayError) throw new Error(dayError.message);
 
-  const { error } = await supabase
+  const startedAt = new Date().toISOString();
+  const { data: startedRows, error } = await supabase
     .from("playthroughs")
     .update({
       started: true,
-      started_at: new Date().toISOString(),
-      phase_started_at: new Date().toISOString(),
+      started_at: startedAt,
+      phase_started_at: startedAt,
       current_day_id: firstDay?.id ?? null,
       current_phase: "top_of_day",
       paused_at: null,
@@ -195,9 +196,25 @@ export async function startPlaythrough(id: string): Promise<void> {
       phase_total_paused_ms: 0,
     })
     .eq("id", id)
-    .eq("started", false); // guard: no-op if already started
+    .eq("started", false) // guard: no-op if already started
+    .select("id");
 
   if (error) throw new Error(error.message);
+
+  // `advance_phase` only logs the phase it moves into, so the first one is
+  // opened here. Only the call that actually started the run inserts it.
+  if (firstDay && startedRows.length > 0) {
+    const { error: logError } = await supabase
+      .from("playthrough_phase_log")
+      .insert({
+        playthrough_id: id,
+        day_id: firstDay.id,
+        phase: "top_of_day",
+        entered_at: startedAt,
+        allotted_ms: null,
+      });
+    if (logError) throw new Error(logError.message);
+  }
   revalidatePlayState();
 }
 

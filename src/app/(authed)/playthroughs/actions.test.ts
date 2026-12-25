@@ -41,6 +41,7 @@ import {
   pauseGame,
   restartPhaseTimer,
   resumeGame,
+  startPlaythrough,
 } from "./[id]/_actions/play-actions";
 
 const sb = makeTestClient();
@@ -560,5 +561,61 @@ describe("resuming after the phase timer changed while paused", () => {
     const run = await readRun(playthroughId);
     expect(run.current_phase).toBe("sorting");
     expect(run.paused_at).not.toBeNull();
+  });
+});
+
+describe("startPlaythrough", () => {
+  async function readPhaseLogs(playthroughId: string) {
+    const { data, error } = await sb
+      .from("playthrough_phase_log")
+      .select("day_id, phase, entered_at, exited_at, elapsed_ms, allotted_ms")
+      .eq("playthrough_id", playthroughId)
+      .order("entered_at");
+    if (error) throw new Error(`readPhaseLogs: ${error.message}`);
+    return data;
+  }
+
+  async function seedUnstarted(suffix: string) {
+    await seedStoryline(sb, { suffix, days: 1, abbreviation: "Q" });
+    const { data: firstDay } = await sb
+      .from("days")
+      .select("id")
+      .order("number")
+      .limit(1)
+      .single();
+    return {
+      playthroughId: await addPlaythrough(sb, { suffix }),
+      firstDayId: firstDay?.id as string,
+    };
+  }
+
+  it("should open one phase log row for the first top of day", async () => {
+    const { playthroughId, firstDayId } = await seedUnstarted("start-log");
+
+    await startPlaythrough(playthroughId);
+    await startPlaythrough(playthroughId);
+
+    const logs = await readPhaseLogs(playthroughId);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      day_id: firstDayId,
+      phase: "top_of_day",
+      exited_at: null,
+      allotted_ms: null,
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/playthroughs/[id]", "page");
+  });
+
+  it("should have that row closed by the first advance", async () => {
+    const { playthroughId } = await seedUnstarted("start-advance");
+
+    await startPlaythrough(playthroughId);
+    await advancePhase(playthroughId, "top_of_day");
+
+    const logs = await readPhaseLogs(playthroughId);
+    expect(logs.map((l) => l.phase)).toEqual(["top_of_day", "sorting"]);
+    expect(logs[0].exited_at).not.toBeNull();
+    expect(logs[0].elapsed_ms).not.toBeNull();
+    expect(logs[1].exited_at).toBeNull();
   });
 });
