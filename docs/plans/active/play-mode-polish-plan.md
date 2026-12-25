@@ -1,5 +1,15 @@
 # Play-mode polish + sorting mini-game
 
+## Status (2026-12-25)
+
+Shipped with the playthrough-mode merge: clusters A (navbar), B (reference panel), D (inspection polish) and F (prep window); cluster C (sorting mini-game) and E (impact icons and end-of-day deltas) apart from the item below; from cluster G, the active-rule fix.
+
+Remaining:
+
+- Sorting accuracy in the final log (cluster C step 7; end of day shows it).
+- Page-load scoping and the before/after benchmark (cluster G steps 1, 2 and 4).
+- Items found during the merge are listed in `play-through-mode-plan.md`.
+
 Follow-up work on branch `playthrough-mode`, after the Track A–E walkthrough.
 Source: a list of notes from the user (2026-08-11). Grouped into seven clusters,
 each independently shippable. Reviewed by Codex; findings folded in below and

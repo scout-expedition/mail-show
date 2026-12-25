@@ -1,5 +1,21 @@
 # Play-Through Mode — Implementation Plan
 
+## Status (2026-12-25)
+
+Shipped with the playthrough-mode merge: the foundation (schema, play shell, realtime sync) and tracks A to E (timers, reference panel and map upload, the four phase screens, back/forward navigation with action cascade, ending screen and final log).
+
+Remaining:
+
+- `?letter=` deep link (only `?day` and `?phase` are read).
+- "Resume timer?" prompt on rejoin (Track A).
+- End-to-end test of a full playthrough.
+- Sorting accuracy in the final log, and page-load scoping (see `play-mode-polish-plan.md`).
+- Top of day shows a dashed "No action chosen" card for letter groups with no fired segment. Fix before any player link.
+- The play header overlaps below laptop width.
+- The final log has no Day 1 top-of-day row.
+- Report edits do not live-refresh an open play tab.
+- A branch letter is delivered again on later days (issue #153).
+
 ## Context
 
 The team needs a "play through mode" to dress-rehearse the full show day-by-day before the physical space is built. Today the repo has a basic `/playthroughs/[id]` free-form editor (set day, phase, pick actions per letter) and the supporting domain (playthroughs row, action choices, variable HUD view, ending evaluator). What's missing is the *guided* experience: a runnable session with a game clock, phase timers, multi-user sync, navigable day/phase progression, reference lookups (map / cities / citizens), an ending screen, and a final log of timing + impact.
