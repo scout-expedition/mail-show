@@ -5,6 +5,8 @@ import {
   gradeSortingAnswer,
   gradeSortingAnswers,
   ruleContextForLetter,
+  scoreSortingDay,
+  type SortGrade,
 } from "./sorting-grade";
 import type {
   SortingLetterView,
@@ -297,5 +299,53 @@ describe("countFiledLetters", () => {
 
   it("equals the day's total once every letter is answered", () => {
     expect(countFiledLetters(todays, new Set(["a", "b", "c", "x"]))).toBe(3);
+  });
+});
+
+describe("scoreSortingDay", () => {
+  function grade(id: string, outcome: SortGrade["outcome"]): SortGrade {
+    return {
+      sortingLetterId: id,
+      outcome,
+      matchedRuleId: null,
+      expected: null,
+      actual: null,
+    };
+  }
+
+  it("should count unanswered scorable letters and list them as misses", () => {
+    const score = scoreSortingDay(
+      [grade("a", "correct"), grade("b", "unanswered")],
+      new Map()
+    );
+    expect(score?.correct).toBe(1);
+    expect(score?.scorable).toBe(2);
+    expect(score?.misses.map((m) => m.sortingLetterId)).toEqual(["b"]);
+  });
+
+  it("should score a day with nothing filed as zero", () => {
+    const score = scoreSortingDay([grade("a", "unanswered")], new Map());
+    expect(score).toMatchObject({ correct: 0, scorable: 1 });
+  });
+
+  it("should prefer the frozen verdict over the live grade", () => {
+    const score = scoreSortingDay(
+      [grade("a", "wrong_slot"), grade("b", "correct")],
+      new Map([
+        ["a", true],
+        ["b", false],
+      ])
+    );
+    expect(score?.correct).toBe(1);
+    expect(score?.misses.map((m) => m.sortingLetterId)).toEqual(["b"]);
+  });
+
+  it("should return null when no letter can be scored", () => {
+    expect(
+      scoreSortingDay(
+        [grade("a", "no_rule_matched"), grade("b", "no_destination")],
+        new Map()
+      )
+    ).toBeNull();
   });
 });

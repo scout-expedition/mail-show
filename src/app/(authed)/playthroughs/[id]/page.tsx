@@ -4,7 +4,10 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { buildMiddleItems } from "@/app/(authed)/top-of-day/morning-reports/_lib/build-middle-items";
 import { evaluatePlaythroughEnding } from "@/lib/playthrough/ending-inputs";
 import { activeRulesForDay } from "@/lib/playthrough/sorting-rules";
-import { gradeSortingAnswers } from "@/lib/playthrough/sorting-grade";
+import {
+  gradeSortingAnswers,
+  scoreSortingDay,
+} from "@/lib/playthrough/sorting-grade";
 import type {
   ActionRow,
   ActionTemplate,
@@ -282,31 +285,15 @@ export default async function PlaythroughDetail({
       .map((a) => [a.sorting_letter_id, a.graded_correct as boolean])
   );
   const letterById = new Map(currentDaySortingLetters.map((l) => [l.id, l]));
-  const scoredGrades = liveGrades.grades.filter(
-    (g) => g.outcome === "correct" || g.outcome === "wrong_slot"
-  );
-  const sortingAccuracy =
-    scoredGrades.length > 0
-      ? {
-          correct: scoredGrades.filter((g) =>
-            frozenByLetter.has(g.sortingLetterId)
-              ? frozenByLetter.get(g.sortingLetterId)
-              : g.outcome === "correct"
-          ).length,
-          scorable: scoredGrades.length,
-          misses: scoredGrades
-            .filter((g) =>
-              frozenByLetter.has(g.sortingLetterId)
-                ? !frozenByLetter.get(g.sortingLetterId)
-                : g.outcome === "wrong_slot"
-            )
-            .map((g) => ({
-              contentId: letterById.get(g.sortingLetterId)?.content_id ?? "—",
-              expected: describeDestination(g.expected),
-              actual: describeDestination(g.actual),
-            })),
-        }
-      : null;
+  const score = scoreSortingDay(liveGrades.grades, frozenByLetter);
+  const sortingAccuracy = score && {
+    ...score,
+    misses: score.misses.map((g) => ({
+      contentId: letterById.get(g.sortingLetterId)?.content_id ?? "—",
+      expected: describeDestination(g.expected),
+      actual: describeDestination(g.actual),
+    })),
+  };
 
   const user = me.user;
   const profile = user ? profileFromMetadata(user.user_metadata) : null;

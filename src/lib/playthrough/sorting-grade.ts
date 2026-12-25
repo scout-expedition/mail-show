@@ -254,3 +254,34 @@ export function gradeSortingAnswers(
     ).length,
   };
 }
+
+export interface SortingDayScore {
+  correct: number;
+  scorable: number;
+  misses: SortGrade[];
+}
+
+/**
+ * The End of Day result for one day. A frozen verdict wins over the live grade,
+ * so editing a rule later can't rewrite a finished day. Null when no letter can
+ * be scored.
+ */
+export function scoreSortingDay(
+  grades: SortGrade[],
+  frozenByLetter: ReadonlyMap<string, boolean>
+): SortingDayScore | null {
+  const scored = grades.filter(
+    (g) =>
+      g.outcome === "correct" ||
+      g.outcome === "wrong_slot" ||
+      g.outcome === "unanswered"
+  );
+  if (scored.length === 0) return null;
+  const isCorrect = (g: SortGrade) =>
+    frozenByLetter.get(g.sortingLetterId) ?? g.outcome === "correct";
+  return {
+    correct: scored.filter(isCorrect).length,
+    scorable: scored.length,
+    misses: scored.filter((g) => !isCorrect(g)),
+  };
+}
