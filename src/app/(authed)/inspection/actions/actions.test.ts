@@ -96,6 +96,9 @@ describe("createActionTemplate", () => {
 describe("patchActionTemplate", () => {
   it("should update only the supplied fields and normalize color", async () => {
     const id = await addActionTemplate(sb, { suffix: "patch", sortOrder: 5 });
+    // Rename to a `__INT_TEST__` name: `action_templates_name_lower_unique`
+    // rejects a second run otherwise, since `cleanupActionTemplates` only
+    // deletes prefixed rows and a bare "Renamed" would survive the suite.
 
     await patchActionTemplate(id, {
       name: testName("renamed"),

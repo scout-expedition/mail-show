@@ -32,6 +32,13 @@ const PROTECTED_TABLES = [
   "sorting_rule_conditions",
   "playthroughs",
   "playthrough_action_choices",
+  "playthrough_phase_log",
+  "playthrough_phase_timer_adjustments",
+  "playthrough_action_choice_history",
+  "playthrough_report_segments_fired",
+  "playthrough_reference_settings",
+  "playthrough_sorting_answers",
+  "playthrough_prep_checks",
   "nations",
   "cities",
   "citizens",
@@ -61,6 +68,23 @@ describe("RLS via anon client", () => {
     const { error } = await anon.rpc("reconcile_piece_group", {
       p_letter_group_id: "00000000-0000-0000-0000-000000000000",
       p_variant: "a",
+    });
+    expect(error?.code).toBe("42501");
+  });
+
+  it("should deny anon execution of advance_phase", async () => {
+    const { error } = await anon.rpc("advance_phase", {
+      p_id: "00000000-0000-0000-0000-000000000000",
+      expected_phase: "top_of_day",
+    });
+    expect(error?.code).toBe("42501");
+  });
+
+  it("should deny anon execution of cascade_action_change", async () => {
+    const { error } = await anon.rpc("cascade_action_change", {
+      p_id: "00000000-0000-0000-0000-000000000000",
+      changed_letter_id: "00000000-0000-0000-0000-000000000000",
+      old_action_id: "00000000-0000-0000-0000-000000000000",
     });
     expect(error?.code).toBe("42501");
   });

@@ -35,6 +35,18 @@ export function tallyVariables(
   return acc;
 }
 
+/**
+ * Sum of impacts for the actions chosen during a single day's inspection
+ * round — the "delta" shown alongside the cumulative total at End of Day.
+ * Thin wrapper over `tallyVariables` so callers passing a day-scoped action
+ * list get an intention-revealing name instead of duplicating the sum.
+ */
+export function deltaForDay(
+  dayActions: ActionRow[]
+): Omit<PlaythroughVariables, "playthrough_id"> {
+  return tallyVariables(dayActions);
+}
+
 export const VARIABLE_LABELS = {
   world_status: "World Status",
   demerits: "Demerits",

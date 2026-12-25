@@ -25,7 +25,7 @@ The authoring tool is largely built. The playable show exists only on unmerged b
 
 All merge without textual conflicts against `main` individually. They were not test-merged with each other, and there are semantic conflicts:
 
-- `main` renamed `is_counterfeit` to `stamp_valid` and inverted its meaning. Committed code on `playthrough-mode` (`src/lib/playthrough/sorting-grade.ts:97`) and `osc-mvp` (`src/lib/sorting/mutations.ts:406`) still reads the old column. The uncommitted `playthrough-mode` edits fix that branch.
+- `main` renamed `is_counterfeit` to `stamp_valid` and inverted its meaning. Committed code on `playthrough-mode` (`src/lib/playthrough/sorting-grade.ts:97`) and `osc-mvp` (`src/lib/sorting/mutations.ts:406`) still reads the old column. The uncommitted `playthrough-mode` edits fix that branch. (`playthrough-mode` fix: done in the playthrough-mode merge, 2026-12-25; `osc-mvp` is unchanged.)
 - `osc-mvp` resumes a timer by shifting `phase_started_at`; `playthrough-mode` accumulates `phase_total_paused_ms`. Only one can survive.
 - Sorting answers would live in both `playthrough_slot_state` and `playthrough_sorting_answers`.
 
@@ -81,7 +81,7 @@ Done when the app loads, a restore of the dump has been tested, and anonymous ca
 ### Phase 1: Land the branches
 
 1. Adopt Supabase CLI migration history. Compare the restored schema with every migration on `main` and the branches, and record what production already has before applying anything.
-2. Merge `playthrough-mode`, including its `stamp_valid` fix.
+2. Merge `playthrough-mode`, including its `stamp_valid` fix. (Done in the playthrough-mode merge, 2026-12-25.)
 3. Merge `content-status`. Its view replacement must be checked against the `playthrough-mode` definition.
 4. Rework `osc-mvp` onto the `playthrough-mode` timer and pick one store for sorting answers.
 
