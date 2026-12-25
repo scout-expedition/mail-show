@@ -1,5 +1,5 @@
 {
-  "planPath": "docs/plans/active/playthrough-mode-merge-plan.md",
+  "planPath": "docs/plans/archive/playthrough-mode-merge-plan.md",
   "tasks": [
     {
       "id": 1,
@@ -57,12 +57,12 @@
     {
       "id": 7,
       "subject": "Task 7: Pull request, review, merge, close out",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         6
       ],
       "description": "**Goal:** The branch is on `main`, production is serving play mode, and the docs say so.\n\n**Files:**\n- Modify: `docs/plans/active/project-audit-roadmap.md` (lines 28 and 84: mark the merge and the `stamp_valid` fix done)\n- Modify: `docs/plans/active/play-through-mode-plan.md` and `docs/plans/active/play-mode-polish-plan.md` (both arrive with the merge in Task 1; add a status section at the top of each listing what shipped and what remains: sorting accuracy in the final log, page-load scoping, the `?letter=` deep link)\n- Move: `docs/plans/active/playthrough-mode-merge-plan.md` to `docs/plans/archive/` once merged.\n\n**Acceptance Criteria:**\n- [ ] Pull request open from `merge/playthrough-mode` to `main`, body written per `~/.claude/guides/pr-body.md`, linked in the thread.\n- [ ] CI green according to the check-runs API, not an agent's report.\n- [ ] `codex:codex-rescue` review run with `--wait --model gpt-5.6-terra --effort medium`, read-only; each valid finding fixed or answered with evidence.\n- [ ] All four comment locations checked (inline threads, issue comments, review summaries, checks); none open.\n- [ ] Merged after Corey's go-ahead; production `/playthroughs/<id>` loads the play shell for a signed-in member.\n- [ ] Roadmap and plan docs updated; `git worktree list | grep agent-` prints nothing.\n\n**Verify:** `gh api repos/<owner>/<repo>/commits/<merge sha>/check-runs --jq '.check_runs[] | \"\\(.name) \\(.conclusion)\"'` → every line ends in `success`.\n\nFull steps: plan Task 7. Merging deploys to production: ask Corey before merging, and only after Task 6 is complete. Use a merge commit, not a squash. Poll GitHub over REST, never `gh pr checks --watch`. Keep access wording neutral in the pull request body. Ask Corey before removing anything in the old `playthrough-mode` worktree.\n\n```json:metadata\n{\"files\": [\"docs/plans/active/project-audit-roadmap.md\", \"docs/plans/active/play-through-mode-plan.md\", \"docs/plans/active/play-mode-polish-plan.md\", \"docs/plans/active/playthrough-mode-merge-plan.md\"], \"verifyCommand\": \"gh api repos/<owner>/<repo>/commits/<merge sha>/check-runs --jq '.check_runs[] | \\\"\\\\(.name) \\\\(.conclusion)\\\"'\", \"acceptanceCriteria\": [\"PR open with body per pr-body guide and linked\", \"CI green per check-runs API\", \"Codex review run, valid findings fixed or answered\", \"All four comment locations clear\", \"Merged after Corey's go-ahead; production play shell loads\", \"Docs updated; no agent worktrees left\"], \"modelTier\": \"standard\"}\n```"
     }
   ],
-  "lastUpdated": "2026-12-25T08:57:24Z"
+  "lastUpdated": "2026-12-25T21:50:00Z"
 }
