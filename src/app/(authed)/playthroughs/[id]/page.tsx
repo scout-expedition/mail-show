@@ -1,33 +1,29 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { VariableHud } from "@/components/variable-hud";
+import { profileFromMetadata } from "@/lib/auth/profile";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { PHASES, PHASE_LABELS } from "@/lib/db/enums";
+import { evaluatePlaythroughEnding } from "@/lib/playthrough/ending-inputs";
+import { activeRulesForDay } from "@/lib/playthrough/sorting-rules";
+import { gradeSortingAnswers } from "@/lib/playthrough/sorting-grade";
 import type {
   ActionRow,
   ActionTemplate,
   Day,
-  InspectionLetterView,
+  Nation,
+  PlaythroughPrepCheck,
+  PlaythroughSortingAnswer,
+  SortingLetterView,
   Playthrough,
   PlaythroughActionChoice,
+  PlaythroughDeliveredLetter,
+  PlaythroughPhaseLog,
   PlaythroughVariables,
+  ReportSegmentView,
+  SortingRule,
+  SortingRuleCondition,
   Storyline,
 } from "@/lib/db/types";
-import {
-  chooseAction,
-  clearChoice,
-  deletePlaythrough,
-  setActivePlaythrough,
-  updatePlaythrough,
-} from "../actions";
+import { PlayModeShell } from "./_components/play-mode-shell";
+import type { DeliveredLetterWithFallback } from "./_components/phase-inspection";
 
 export default async function PlaythroughDetail({
   params,
@@ -36,255 +32,372 @@ export default async function PlaythroughDetail({
 }) {
   const { id } = await params;
   const supabase = await createSupabaseServerClient();
-  const [
-    { data: pData },
-    { data: dData },
-    { data: lData },
-    { data: aData },
-    { data: cData },
-    { data: vData },
-    { data: sData },
-    { data: tData },
-  ] = await Promise.all([
+  const [{ data: pData }, { data: me }] = await Promise.all([
     supabase.from("playthroughs").select("*").eq("id", id).maybeSingle(),
-    supabase.from("days").select("*").order("number"),
-    supabase
-      .from("inspection_letters_view")
-      .select("*")
-      .order("storyline_abbreviation")
-      .order("group_sequence"),
-    supabase.from("actions").select("*").order("sort_order"),
-    supabase.from("playthrough_action_choices").select("*").eq("playthrough_id", id),
+    supabase.auth.getUser(),
+  ]);
+  if (!pData) notFound();
+  const playthrough = pData as Playthrough;
+
+  // One wave, deliberately. Each round-trip to the remote Supabase costs
+  // ~160 ms from a dev machine, so the route's latency tracks the number of
+  // *sequential* waves far more than the payload — `actions` is 40 rows and
+  // `action_templates` 7 today, and scoping them behind a second wave keyed on
+  // the delivered-letter ids measured strictly worse than reading them whole.
+  //
+  // ponytail: revisit when `actions` reaches the thousands — the fix then is a
+  // view or RPC returning delivered letters joined to their actions in one
+  // call, NOT a second wave.
+  //
+  // Loading is unconditional rather than per-phase: back/forward navigation
+  // renders historical phases, the reference panel shows sorting rules from any
+  // phase, and the final log reads every phase at once, so gating by
+  // `current_phase` would starve those surfaces.
+  const [
+    { data: dayData },
+    { data: varsData },
+    { data: refData },
+    { data: rulesData },
+    { data: conditionsData },
+    { data: deliveredData },
+    { data: actionsData },
+    { data: templatesData },
+    { data: storylinesData },
+    { data: choicesData },
+    { data: allDaysData },
+    { data: phaseLogsData },
+    { data: nationsData },
+    { data: sortingLettersData },
+    { data: sortingAnswersData },
+    { data: prepChecksData },
+  ] = await Promise.all([
+    playthrough.current_day_id
+      ? supabase
+          .from("days")
+          .select("*")
+          .eq("id", playthrough.current_day_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
     supabase
       .from("playthrough_variables")
       .select("*")
       .eq("playthrough_id", id)
       .maybeSingle(),
-    supabase.from("storylines").select("*").order("sort_order"),
+    supabase
+      .from("playthrough_reference_settings")
+      .select("map_image_url")
+      .limit(1)
+      .maybeSingle(),
+    supabase.from("sorting_rules").select("*").order("sort_order"),
+    supabase.from("sorting_rule_conditions").select("*").order("position"),
+    supabase
+      .from("playthrough_delivered_letters_view")
+      .select("*")
+      .eq("playthrough_id", id)
+      .order("storyline_abbreviation")
+      .order("group_sequence"),
+    supabase.from("actions").select("*").order("sort_order"),
     supabase.from("action_templates").select("*"),
+    supabase.from("storylines").select("*").order("sort_order"),
+    supabase
+      .from("playthrough_action_choices")
+      .select("*")
+      .eq("playthrough_id", id),
+    supabase.from("days").select("*").order("number"),
+    supabase
+      .from("playthrough_phase_log")
+      .select("*")
+      .eq("playthrough_id", id)
+      .is("superseded_at", null)
+      .order("entered_at"),
+    supabase.from("nations").select("*").order("sort_order"),
+    supabase.from("sorting_letters_view").select("*").order("sort_id"),
+    supabase
+      .from("playthrough_sorting_answers")
+      .select("*")
+      .eq("playthrough_id", id),
+    supabase
+      .from("playthrough_prep_checks")
+      .select("*")
+      .eq("playthrough_id", id),
   ]);
-  if (!pData) notFound();
-  const p = pData as Playthrough;
-  const days = (dData ?? []) as Day[];
-  const letters = (lData ?? []) as InspectionLetterView[];
-  const allActions = (aData ?? []) as ActionRow[];
-  const choices = (cData ?? []) as PlaythroughActionChoice[];
-  const storylines = (sData ?? []) as Storyline[];
-  const templates = (tData ?? []) as ActionTemplate[];
-  const templatesById = new Map(templates.map((t) => [t.id, t]));
-  const vars = (vData as PlaythroughVariables | null) ?? null;
-  const choiceMap = new Map(choices.map((c) => [c.inspection_letter_id, c.chosen_action_id]));
 
-  // Group letters by storyline → letter group.
-  const byStoryline = new Map<string, InspectionLetterView[]>();
-  for (const l of letters) {
-    const arr = byStoryline.get(l.storyline_id) ?? [];
-    arr.push(l);
-    byStoryline.set(l.storyline_id, arr);
+  const currentDay = (dayData as Day | null) ?? null;
+  const vars = (varsData as PlaythroughVariables | null) ?? null;
+  const mapImageUrl = (refData?.map_image_url as string | null) ?? null;
+  const allDays = (allDaysData ?? []) as Day[];
+  const nations = (nationsData ?? []) as Nation[];
+  const allSortingLetters = (sortingLettersData ?? []) as SortingLetterView[];
+  const sortingAnswers = (sortingAnswersData ?? []) as PlaythroughSortingAnswer[];
+  const prepChecks = (prepChecksData ?? []) as PlaythroughPrepCheck[];
+  const phaseLogs = (phaseLogsData ?? []) as PlaythroughPhaseLog[];
+
+  // ---- Sorting phase data: filter rules active for the current day ----
+  // `allDays` already carries every day number, so the active-rule window is
+  // resolved in memory instead of a second round-trip.
+  const allRules = (rulesData ?? []) as SortingRule[];
+  const allConditions = (conditionsData ?? []) as SortingRuleCondition[];
+  const activeRules = activeRulesForDay(allRules, currentDay, allDays);
+  const conditionsByRule: Record<string, SortingRuleCondition[]> = {};
+  for (const c of allConditions) {
+    (conditionsByRule[c.rule_id] ??= []).push(c);
+  }
+
+  // ---- Inspection phase data: enrich delivered letters with fallback info ----
+  const delivered = (deliveredData ?? []) as PlaythroughDeliveredLetter[];
+  const templates = (templatesData ?? []) as ActionTemplate[];
+  const storylines = (storylinesData ?? []) as Storyline[];
+  const choices = (choicesData ?? []) as PlaythroughActionChoice[];
+
+  const allActions = (actionsData ?? []) as ActionRow[];
+  const actionsById = new Map(allActions.map((a) => [a.id, a]));
+
+
+  const templatesById = new Map(templates.map((t) => [t.id, t]));
+  const actionsByLetter: Record<string, ActionRow[]> = {};
+  for (const a of allActions) {
+    (actionsByLetter[a.inspection_letter_id] ??= []).push(a);
+  }
+  const chosenActionByLetter: Record<string, string> = {};
+  for (const c of choices) {
+    chosenActionByLetter[c.inspection_letter_id] = c.chosen_action_id;
+  }
+  const letters: DeliveredLetterWithFallback[] = delivered.map((l) => {
+    const fallbackId = l.fallback_mirror_action_id;
+    const fallbackAction = fallbackId
+      ? allActions.find((a) => a.id === fallbackId)
+      : null;
+    const fallbackTpl =
+      fallbackAction?.action_template_id != null
+        ? (templatesById.get(fallbackAction.action_template_id) ?? null)
+        : null;
+    return {
+      ...l,
+      fallback_action_name: fallbackTpl?.name ?? null,
+      fallback_action_color_hex: fallbackTpl?.color_hex ?? null,
+      fallback_action_icon_type: fallbackTpl?.icon_type ?? null,
+      fallback_action_icon_value: fallbackTpl?.icon_value ?? null,
+    };
+  });
+
+  // The current day's inspection choices, resolved to their actions — the
+  // End of Day screen shows this round's delta beside the running total.
+  // No extra query: both sides are already loaded.
+  const currentDayLetterIds = new Set(
+    delivered
+      .filter((l) => l.effective_day_id === currentDay?.id)
+      .map((l) => l.id)
+  );
+  const dayActions = choices
+    .filter((c) => currentDayLetterIds.has(c.inspection_letter_id))
+    .map((c) => actionsById.get(c.chosen_action_id))
+    .filter((a): a is ActionRow => a != null);
+
+  // ---- Sorting mini-game + prep window ----
+  const currentDaySortingLetters = currentDay
+    ? allSortingLetters.filter((l) => l.day_id === currentDay.id)
+    : [];
+  const answeredLetterIds = new Set(
+    sortingAnswers.map((a) => a.sorting_letter_id)
+  );
+
+  // The prep window looks one day ahead. Its inspection list is only
+  // trustworthy once the *previous* day's inspection has exited — that is when
+  // advance_phase writes the fallback choices that decide which branch letters
+  // are delivered — so before then it says so instead of showing a list that is
+  // about to change.
+  const nextDay = currentDay
+    ? (allDays.find((d) => d.number === currentDay.number + 1) ?? null)
+    : null;
+  const nextDaySortingLetters = nextDay
+    ? allSortingLetters.filter((l) => l.day_id === nextDay.id)
+    : [];
+  const nextDayInspectionLetters = nextDay
+    ? delivered.filter((l) => l.effective_day_id === nextDay.id)
+    : [];
+  const currentDayInspectionLetterIds = delivered
+    .filter((l) => l.effective_day_id === currentDay?.id)
+    .map((l) => l.id);
+  const inspectionPendingChoices =
+    currentDayInspectionLetterIds.length > 0 &&
+    currentDayInspectionLetterIds.some((lid) => !chosenActionByLetter[lid]);
+
+  // End of Day reveals the day's sorting result. A frozen verdict
+  // (`graded_correct`, written when the run left the sorting phase) wins over
+  // a live grade, so editing a rule later can't rewrite a finished day.
+  const dayNumberById = new Map(allDays.map((d) => [d.id, d.number]));
+  const nationNameById = new Map(nations.map((n) => [n.id, n.name]));
+  const currentDayAnswers = sortingAnswers.filter((a) =>
+    currentDaySortingLetters.some((l) => l.id === a.sorting_letter_id)
+  );
+  const liveGrades = gradeSortingAnswers(
+    currentDaySortingLetters,
+    currentDayAnswers.map((a) => ({
+      sortingLetterId: a.sorting_letter_id,
+      chosenSlot: a.chosen_slot,
+      choseReporting: a.chose_reporting,
+    })),
+    activeRules,
+    conditionsByRule,
+    dayNumberById,
+    nationNameById
+  );
+  const frozenByLetter = new Map(
+    currentDayAnswers
+      .filter((a) => a.graded_correct !== null)
+      .map((a) => [a.sorting_letter_id, a.graded_correct as boolean])
+  );
+  const letterById = new Map(currentDaySortingLetters.map((l) => [l.id, l]));
+  const scoredGrades = liveGrades.grades.filter(
+    (g) => g.outcome === "correct" || g.outcome === "wrong_slot"
+  );
+  const sortingAccuracy =
+    scoredGrades.length > 0
+      ? {
+          correct: scoredGrades.filter((g) =>
+            frozenByLetter.has(g.sortingLetterId)
+              ? frozenByLetter.get(g.sortingLetterId)
+              : g.outcome === "correct"
+          ).length,
+          scorable: scoredGrades.length,
+          misses: scoredGrades
+            .filter((g) =>
+              frozenByLetter.has(g.sortingLetterId)
+                ? !frozenByLetter.get(g.sortingLetterId)
+                : g.outcome === "wrong_slot"
+            )
+            .map((g) => ({
+              contentId: letterById.get(g.sortingLetterId)?.content_id ?? "—",
+              expected: describeDestination(g.expected),
+              actual: describeDestination(g.actual),
+            })),
+        }
+      : null;
+
+  const user = me.user;
+  const profile = user ? profileFromMetadata(user.user_metadata) : null;
+
+  // --- Ending data: evaluated server-side when the playthrough has ended ---
+  let endingData: {
+    frameworkName: string | null;
+    paragraphs: string[];
+    choices: PlaythroughActionChoice[];
+    actions: ActionRow[];
+    templates: ActionTemplate[];
+    firedSegments: { report_segment_id: string; day_id: string; summary: string | null; report_id: string | null }[];
+  } | null = null;
+
+  if (playthrough.ended) {
+    const endingResult = vars
+      ? await evaluatePlaythroughEnding(
+          supabase,
+          vars,
+          playthrough.ending_document_id
+        )
+      : { frameworkDocId: null, frameworkName: null, paragraphs: [] };
+
+    // Load fired segments joined with report_segments_view for summary + report_id.
+    const { data: firedRaw } = await supabase
+      .from("playthrough_report_segments_fired")
+      .select("report_segment_id, day_id")
+      .eq("playthrough_id", id);
+
+    const firedSegmentIds = (firedRaw ?? []).map((f) => f.report_segment_id as string);
+    const { data: segViews } =
+      firedSegmentIds.length > 0
+        ? await supabase
+            .from("report_segments_view")
+            .select("id, summary, report_id")
+            .in("id", firedSegmentIds)
+        : { data: [] };
+
+    const segViewById = new Map(
+      (segViews ?? []).map((s) => [s.id as string, s as ReportSegmentView])
+    );
+
+    const firedSegments = (firedRaw ?? []).map((f) => {
+      const sv = segViewById.get(f.report_segment_id as string);
+      return {
+        report_segment_id: f.report_segment_id as string,
+        day_id: f.day_id as string,
+        summary: (sv?.summary as string | null) ?? null,
+        report_id: (sv?.report_id as string | null) ?? null,
+      };
+    });
+
+    endingData = {
+      frameworkName: endingResult.frameworkName,
+      paragraphs: endingResult.paragraphs,
+      choices,
+      actions: allActions,
+      templates,
+      firedSegments,
+    };
   }
 
   return (
-    <div>
-      <PageHeader
-        title={
-          <span className="flex items-center gap-2">
-            {p.name}
-            {p.is_active ? <Badge variant="success">active</Badge> : null}
-          </span>
-        }
-        description={p.notes ?? undefined}
-        actions={
-          <div className="flex gap-2">
-            <Link href="/playthroughs">
-              <Button variant="ghost" size="sm">
-                All
-              </Button>
-            </Link>
-            {!p.is_active ? (
-              <form action={setActivePlaythrough}>
-                <input type="hidden" name="id" value={p.id} />
-                <Button type="submit" size="sm">
-                  Make active
-                </Button>
-              </form>
-            ) : null}
-            <form action={deletePlaythrough}>
-              <input type="hidden" name="id" value={p.id} />
-              <Button type="submit" size="sm" variant="destructive">
-                Delete
-              </Button>
-            </form>
-          </div>
-        }
-      />
-
-      <Card className="mb-6">
-        <CardContent className="pt-5">
-          <form action={updatePlaythrough} className="grid grid-cols-6 gap-3">
-            <input type="hidden" name="id" value={p.id} />
-            <div className="col-span-3 flex flex-col gap-1.5">
-              <Label>Name</Label>
-              <Input name="name" defaultValue={p.name} required />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label>Current day</Label>
-              <Select
-                name="current_day_id"
-                defaultValue={p.current_day_id ?? ""}
-              >
-                <option value="">—</option>
-                {days.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.identifier}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label>Phase</Label>
-              <Select name="current_phase" defaultValue={p.current_phase}>
-                {PHASES.map((ph) => (
-                  <option key={ph} value={ph}>
-                    {PHASE_LABELS[ph]}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="flex items-end">
-              <Button type="submit" size="sm">
-                Save
-              </Button>
-            </div>
-            <div className="col-span-6 flex flex-col gap-1.5">
-              <Label>Notes</Label>
-              <Textarea name="notes" defaultValue={p.notes ?? ""} rows={2} />
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card className="mb-6">
-        <CardContent className="pt-5">
-          <VariableHud
-            vars={vars ?? undefined}
-            playthroughName={p.name}
-            className="text-base"
-          />
-        </CardContent>
-      </Card>
-
-      {storylines
-        .filter((s) => byStoryline.has(s.id))
-        .map((s) => (
-          <Card key={s.id} className="mb-4">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <span
-                  className="inline-block h-3 w-3 rounded-full"
-                  style={{ background: s.color_hex }}
-                />
-                {s.name}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              {(byStoryline.get(s.id) ?? []).map((l) => {
-                const letterActions = allActions.filter(
-                  (a) => a.inspection_letter_id === l.id
-                );
-                const chosenId = choiceMap.get(l.id);
-                return (
-                  <div
-                    key={l.id}
-                    className="rounded-md border border-border p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="secondary" className="font-mono">
-                          {l.content_id}
-                        </Badge>
-                        <span className="text-sm font-medium">
-                          {l.summary ?? "(no summary)"}
-                        </span>
-                      </div>
-                      {chosenId ? (
-                        <form action={clearChoice}>
-                          <input
-                            type="hidden"
-                            name="playthrough_id"
-                            value={p.id}
-                          />
-                          <input
-                            type="hidden"
-                            name="inspection_letter_id"
-                            value={l.id}
-                          />
-                          <Button type="submit" size="sm" variant="ghost">
-                            Clear choice
-                          </Button>
-                        </form>
-                      ) : null}
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {letterActions.map((a) => {
-                        const isChosen = chosenId === a.id;
-                        const tpl = a.action_template_id
-                          ? templatesById.get(a.action_template_id)
-                          : undefined;
-                        const actionName = tpl?.name ?? "Unset action";
-                        const actionColor = tpl?.color_hex ?? "#3f3f46";
-                        return (
-                          <form
-                            key={a.id}
-                            action={chooseAction}
-                            className="inline-flex"
-                          >
-                            <input
-                              type="hidden"
-                              name="playthrough_id"
-                              value={p.id}
-                            />
-                            <input
-                              type="hidden"
-                              name="inspection_letter_id"
-                              value={l.id}
-                            />
-                            <input
-                              type="hidden"
-                              name="chosen_action_id"
-                              value={a.id}
-                            />
-                            <Button
-                              type="submit"
-                              size="sm"
-                              variant={isChosen ? "default" : "outline"}
-                              style={
-                                isChosen
-                                  ? {
-                                      background: actionColor,
-                                      borderColor: actionColor,
-                                      color: "#0b0d10",
-                                    }
-                                  : undefined
-                              }
-                            >
-                              {actionName}
-                            </Button>
-                          </form>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-        ))}
-
-      {letters.length === 0 ? (
-        <p className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          No inspection letters authored yet. Create storylines + letter groups + letters first.
-        </p>
-      ) : null}
-    </div>
+    <PlayModeShell
+      playthrough={playthrough}
+      currentDay={currentDay}
+      vars={vars}
+      mapImageUrl={mapImageUrl}
+      days={allDays}
+      phaseLogs={phaseLogs}
+      sortingPhaseData={{ rules: activeRules, conditionsByRule }}
+      inspectionPhaseData={{
+        letters,
+        actionsByLetter,
+        templates,
+        storylines,
+        chosenActionByLetter,
+      }}
+      endingData={endingData}
+      nations={nations}
+      dayActions={dayActions}
+      sortingGameData={{
+        letters: currentDaySortingLetters,
+        answeredLetterIds,
+      }}
+      sortingAccuracy={sortingAccuracy}
+      prepData={{
+        nextDayLabel: nextDay?.identifier ?? null,
+        sortingItems: nextDaySortingLetters.map((l) => ({
+          id: l.id,
+          contentId: l.content_id,
+          line: [l.recipient_name, l.recipient_city_code]
+            .filter(Boolean)
+            .join(" · "),
+        })),
+        inspectionItems: nextDayInspectionLetters.map((l) => ({
+          id: l.id,
+          contentId: l.content_id,
+          line: l.summary ?? "",
+        })),
+        checkedItems: new Set(prepChecks.map((c) => c.item_id)),
+        inspectionPendingChoices,
+      }}
+      currentUserId={user?.id}
+      currentEmail={user?.email ?? undefined}
+      currentProfile={
+        profile
+          ? {
+              displayName: profile.display_name,
+              avatarIconType: profile.avatar_icon_type,
+              avatarIconValue: profile.avatar_icon_value,
+              avatarColorHex: profile.avatar_color_hex,
+            }
+          : null
+      }
+    />
   );
+}
+
+
+/** Render a sorting destination the way the mail-slot grid labels it. */
+function describeDestination(
+  destination: { slot: number | null; reporting: boolean } | null
+): string {
+  if (!destination) return "nothing";
+  if (destination.reporting) return "Reporting";
+  return destination.slot != null ? `slot ${destination.slot}` : "nowhere";
 }

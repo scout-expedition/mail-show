@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tallyVariables, ZERO_VARIABLES } from "./variables";
+import { deltaForDay, tallyVariables, ZERO_VARIABLES } from "./variables";
 import { makeAction } from "../../../tests/fixtures/builders";
 
 describe("tallyVariables", () => {
@@ -74,5 +74,28 @@ describe("tallyVariables", () => {
   it("should not mutate ZERO_VARIABLES across calls", () => {
     tallyVariables([makeAction({ impact_world_status: 5 })]);
     expect(ZERO_VARIABLES.world_status).toBe(0);
+  });
+});
+
+describe("deltaForDay", () => {
+  it("should return ZERO_VARIABLES when no actions were chosen that day", () => {
+    expect(deltaForDay([])).toEqual(ZERO_VARIABLES);
+  });
+
+  it("should sum only the actions passed in, matching tallyVariables", () => {
+    const dayActions = [
+      makeAction({ impact_world_status: 2, impact_folos: 1 }),
+      makeAction({ impact_world_status: 3, impact_pelico: 4 }),
+    ];
+    expect(deltaForDay(dayActions)).toEqual(tallyVariables(dayActions));
+  });
+
+  it("should be scoped to the given day, ignoring actions from other days", () => {
+    const day1Actions = [makeAction({ impact_demerits: 1 })];
+    const day2Actions = [makeAction({ impact_demerits: 5 })];
+    expect(deltaForDay(day1Actions).demerits).toBe(1);
+    expect(deltaForDay(day2Actions).demerits).toBe(5);
+    // The cumulative total across both days is not what deltaForDay reports.
+    expect(deltaForDay([...day1Actions, ...day2Actions]).demerits).toBe(6);
   });
 });

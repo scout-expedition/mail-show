@@ -285,6 +285,23 @@ export interface Playthrough {
   current_day_id: string | null;
   current_phase: Phase;
   is_active: boolean;
+  /** Server-time-authoritative game clock (set on startPlaythrough). */
+  started_at: string | null;
+  paused_at: string | null;
+  total_paused_ms: number;
+  /** Server-time-authoritative phase clock; reset on every advancePhase. */
+  phase_started_at: string | null;
+  phase_paused_at: string | null;
+  phase_total_paused_ms: number;
+  /** Per-playthrough override of the day's sort/inspect length (current phase only). */
+  phase_allotted_override_ms: number | null;
+  /** Drives forward-button visibility — set when the player advances past it. */
+  furthest_day_id: string | null;
+  furthest_phase: Phase | null;
+  started: boolean;
+  ended: boolean;
+  /** Resolved framework row at game end. Must satisfy kind='framework' (trigger-enforced). */
+  ending_document_id: string | null;
 }
 
 export interface PlaythroughActionChoice {
@@ -292,6 +309,95 @@ export interface PlaythroughActionChoice {
   playthrough_id: string;
   inspection_letter_id: string;
   chosen_action_id: string;
+  /** Set true by the advance-phase RPC when a NULL choice was filled in
+   *  from the letter's `fallback_mirror_action_id`. */
+  applied_via_fallback: boolean;
+}
+
+export interface PlaythroughPhaseLog {
+  id: string;
+  playthrough_id: string;
+  day_id: string;
+  phase: Phase;
+  entered_at: string;
+  exited_at: string | null;
+  elapsed_ms: number | null;
+  allotted_ms: number | null;
+  overtime_ms: number | null;
+  superseded_at: string | null;
+  version: number;
+}
+
+/** One filed sorting letter in the play-mode mini-game. Stores only the
+ *  player's pick — the correct destination is derived by re-running the rule
+ *  evaluator (see `src/lib/playthrough/sorting-grade.ts`). `graded_correct` is
+ *  frozen when the run advances past the day's sorting phase so later rule
+ *  edits can't rewrite an old run's score. */
+export interface PlaythroughSortingAnswer {
+  id: string;
+  playthrough_id: string;
+  sorting_letter_id: string;
+  chosen_slot: number | null;
+  chose_reporting: boolean;
+  answered_at: string;
+  answered_by: string | null;
+  graded_correct: boolean | null;
+  graded_at: string | null;
+}
+
+/** A ticked prep-window item. Presence of the row means checked; unchecking
+ *  deletes it. `item_id` points at either a sorting letter or an inspection
+ *  letter, per `item_type`. */
+export interface PlaythroughPrepCheck {
+  id: string;
+  playthrough_id: string;
+  item_type: "sorting_letter" | "inspection_letter";
+  item_id: string;
+  checked_at: string;
+  checked_by: string | null;
+}
+
+export interface PlaythroughPhaseTimerAdjustment {
+  id: string;
+  playthrough_id: string;
+  day_id: string;
+  phase: Phase;
+  delta_ms: number;
+  applied_at: string;
+  applied_by: string | null;
+}
+
+export interface PlaythroughActionChoiceHistory {
+  id: string;
+  playthrough_id: string;
+  inspection_letter_id: string;
+  chosen_action_id: string | null;
+  set_at: string;
+  unset_at: string;
+  set_by: string | null;
+  was_fallback: boolean;
+}
+
+export interface PlaythroughReportSegmentFired {
+  id: string;
+  playthrough_id: string;
+  day_id: string;
+  report_segment_id: string;
+  fired_at: string;
+}
+
+export interface PlaythroughReferenceSettings {
+  id: string;
+  map_image_url: string | null;
+  updated_at: string;
+}
+
+/** Per-playthrough view of letters delivered on the current day —
+ *  scheduled (effective_day_id matches) plus branches walked from
+ *  prior-day chosen actions' `next_letter_id`. Queries always filter
+ *  `where playthrough_id = $1`. */
+export interface PlaythroughDeliveredLetter extends InspectionLetterView {
+  playthrough_id: string;
 }
 
 export interface PlaythroughVariables {

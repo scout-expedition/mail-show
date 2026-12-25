@@ -30,11 +30,7 @@ export function VariableHud({
         <Badge variant="secondary" className="uppercase tracking-wide">
           {playthroughName}
         </Badge>
-      ) : (
-        <Badge variant="muted" className="uppercase tracking-wide">
-          no playthrough
-        </Badge>
-      )}
+      ) : null}
       <div className="flex items-center gap-1.5 font-mono text-xs">
         {items.map(([k, short, variant]) => (
           <span

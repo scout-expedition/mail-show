@@ -27,14 +27,17 @@ vi.mock("@/lib/supabase/server", async () => {
 
 // Imports of the action MUST come after the mocks above.
 import {
-  chooseAction,
   clearActivePlaythrough,
-  clearChoice,
   createPlaythrough,
   deletePlaythrough,
   setActivePlaythrough,
   updatePlaythrough,
 } from "./actions";
+import {
+  chooseAction,
+  clearChoice,
+  restartPhaseTimer,
+} from "./[id]/_actions/play-actions";
 
 const sb = makeTestClient();
 
@@ -187,14 +190,33 @@ describe("setActivePlaythrough", () => {
 });
 
 describe("clearActivePlaythrough", () => {
-  it("should revalidate both /playthroughs and /", async () => {
-    // The action's update has no row-filter; the revalidatePath calls are the
-    // observable contract. Assert those without coupling to the
-    // unfiltered-update side-effect.
+  it("should deactivate the active playthrough and revalidate", async () => {
+    const id = await addPlaythrough(sb, { suffix: "clear-active" });
+    await sb.from("playthroughs").update({ is_active: true }).eq("id", id);
+
     await clearActivePlaythrough();
 
+    const { data } = await sb
+      .from("playthroughs")
+      .select("is_active")
+      .eq("id", id)
+      .single();
+    expect(data?.is_active).toBe(false);
     expect(revalidatePath).toHaveBeenCalledWith("/playthroughs");
     expect(revalidatePath).toHaveBeenCalledWith("/");
+  });
+
+  it("should be a no-op when nothing is active", async () => {
+    const id = await addPlaythrough(sb, { suffix: "clear-none" });
+
+    await clearActivePlaythrough();
+
+    const { data } = await sb
+      .from("playthroughs")
+      .select("is_active")
+      .eq("id", id)
+      .single();
+    expect(data?.is_active).toBe(false);
   });
 });
 
@@ -254,10 +276,9 @@ describe("chooseAction", () => {
       inspection_letter_id: letterId,
       chosen_action_id: actionId,
     });
-    expect(revalidatePath).toHaveBeenCalledWith(
-      `/playthroughs/${playthroughId}`
-    );
     expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(revalidatePath).toHaveBeenCalledWith("/playthroughs");
+    expect(revalidatePath).toHaveBeenCalledWith("/playthroughs/[id]", "page");
   });
 
   it("should upsert on (playthrough_id, inspection_letter_id) — switching the chosen action in place", async () => {
@@ -331,9 +352,9 @@ describe("clearChoice", () => {
       .eq("inspection_letter_id", letterId)
       .maybeSingle();
     expect(data).toBeNull();
-    expect(revalidatePath).toHaveBeenCalledWith(
-      `/playthroughs/${playthroughId}`
-    );
+    expect(revalidatePath).toHaveBeenCalledWith("/");
+    expect(revalidatePath).toHaveBeenCalledWith("/playthroughs");
+    expect(revalidatePath).toHaveBeenCalledWith("/playthroughs/[id]", "page");
   });
 
   it("should leave unrelated choices for the same playthrough intact", async () => {
@@ -366,5 +387,24 @@ describe("clearChoice", () => {
       .select("inspection_letter_id")
       .eq("playthrough_id", playthroughId);
     expect(data?.map((r) => r.inspection_letter_id)).toEqual([letterB]);
+  });
+});
+
+describe("restartPhaseTimer", () => {
+  it("should round a fractional elapsed reading before writing total_paused_ms", async () => {
+    const playthroughId = await addPlaythrough(sb, { suffix: "restart" });
+
+    // The client clock is `performance.now()`-based, so the elapsed reading
+    // arrives fractional. `total_paused_ms` is bigint and rejects a float.
+    await restartPhaseTimer(playthroughId, 188750.80004882812);
+
+    const { data } = await sb
+      .from("playthroughs")
+      .select("total_paused_ms, phase_total_paused_ms, phase_paused_at")
+      .eq("id", playthroughId)
+      .single();
+    expect(data?.total_paused_ms).toBe(188751);
+    expect(data?.phase_total_paused_ms).toBe(0);
+    expect(data?.phase_paused_at).toBeNull();
   });
 });
