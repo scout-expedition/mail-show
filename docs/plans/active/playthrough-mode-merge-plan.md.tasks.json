@@ -48,7 +48,7 @@
     {
       "id": 6,
       "subject": "Task 6: Bring production schema up to date",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         5
       ],
