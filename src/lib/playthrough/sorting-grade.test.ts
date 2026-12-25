@@ -110,6 +110,16 @@ describe("ruleContextForLetter", () => {
     const ctx = ruleContextForLetter(letter());
     expect(ctx.recipient_nation).toBeNull();
   });
+
+  it("should carry a valid stamp into the rule context", () => {
+    const ctx = ruleContextForLetter(letter({ stamp_valid: true }));
+    expect(ctx.stamp_valid).toBe(true);
+  });
+
+  it("should carry an invalid stamp into the rule context", () => {
+    const ctx = ruleContextForLetter(letter({ stamp_valid: false }));
+    expect(ctx.stamp_valid).toBe(false);
+  });
 });
 
 describe("decidingRule", () => {
