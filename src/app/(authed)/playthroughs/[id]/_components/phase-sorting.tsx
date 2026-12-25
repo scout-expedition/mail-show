@@ -6,6 +6,7 @@
 // renders however many condition rows the rule has.
 
 import { cn } from "@/lib/utils";
+import { countFiledLetters } from "@/lib/playthrough/sorting-grade";
 import { MailSlotGrid } from "./mail-slot-grid";
 import { RuleList } from "./rule-list";
 import { SortingLetterCard } from "./sorting-letter-card";
@@ -140,7 +141,7 @@ export function PhaseSorting({
 
         <MailSlotGrid
           disabled={!topLetter}
-          filedCount={answered.size}
+          filedCount={countFiledLetters(sortingLetters, answered)}
           total={sortingLetters.length}
           onFile={(slot, reporting) => {
             if (topLetter) onFileLetter?.(topLetter.id, slot, reporting);

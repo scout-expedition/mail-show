@@ -210,6 +210,14 @@ export function gradeSortingAnswer(
   };
 }
 
+/** How many of these letters have been answered; other ids in the set are ignored. */
+export function countFiledLetters(
+  letters: Pick<SortingLetterView, "id">[],
+  answeredLetterIds: ReadonlySet<string>
+): number {
+  return letters.filter((l) => answeredLetterIds.has(l.id)).length;
+}
+
 export interface SortingGradeSummary {
   grades: SortGrade[];
   /** Letters the player got right. */

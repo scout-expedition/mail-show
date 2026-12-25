@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  countFiledLetters,
   decidingRule,
   gradeSortingAnswer,
   gradeSortingAnswers,
@@ -279,5 +280,22 @@ describe("gradeSortingAnswers", () => {
       "wrong_slot",
       "no_rule_matched",
     ]);
+  });
+});
+
+describe("countFiledLetters", () => {
+  const todays = [letter({ id: "a" }), letter({ id: "b" }), letter({ id: "c" })];
+
+  it("ignores answers belonging to other days", () => {
+    expect(countFiledLetters(todays, new Set(["x", "y"]))).toBe(0);
+    expect(countFiledLetters(todays, new Set(["a", "x", "y"]))).toBe(1);
+  });
+
+  it("is 0 on a day with no sorting letters", () => {
+    expect(countFiledLetters([], new Set(["x", "y"]))).toBe(0);
+  });
+
+  it("equals the day's total once every letter is answered", () => {
+    expect(countFiledLetters(todays, new Set(["a", "b", "c", "x"]))).toBe(3);
   });
 });
