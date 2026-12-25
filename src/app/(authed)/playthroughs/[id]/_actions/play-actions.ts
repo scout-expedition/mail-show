@@ -12,6 +12,7 @@ import type {
   SortingRuleCondition,
 } from "@/lib/db/types";
 import { evaluatePlaythroughEnding } from "@/lib/playthrough/ending-inputs";
+import { canJumpToPhase } from "@/lib/playthrough/phase-jump";
 import { activeRulesForDay } from "@/lib/playthrough/sorting-rules";
 import { gradeSortingAnswers } from "@/lib/playthrough/sorting-grade";
 
@@ -343,9 +344,9 @@ export async function restartPhaseTimer(
  * Pauses the game first (idempotent). Does NOT touch `furthest_*` —
  * that's only advanced by `advancePhase`.
  *
- * Timer controls are disabled at the component layer when current !=
- * furthest; server-side guards in adjust/restart/pause/resume actions
- * also check (Track D cascade commit adds those guards).
+ * The cursor is shared by everyone in the run and the target can come from a
+ * stale URL, so this does nothing unless `canJumpToPhase` allows it. Timer
+ * controls are only disabled at the component layer when current != furthest.
  */
 export async function goToPhase(
   id: string,
@@ -353,6 +354,43 @@ export async function goToPhase(
   phase: Phase
 ): Promise<void> {
   const supabase = await createSupabaseServerClient();
+
+  const { data: run, error: runError } = await supabase
+    .from("playthroughs")
+    .select(
+      "started, ended, current_day_id, current_phase, furthest_day_id, furthest_phase"
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (runError) throw new Error(runError.message);
+  if (!run) return;
+
+  const { data: dayRows, error: dayError } = await supabase
+    .from("days")
+    .select("id, number")
+    .in(
+      "id",
+      [dayId, run.current_day_id, run.furthest_day_id].filter(Boolean)
+    );
+  if (dayError) throw new Error(dayError.message);
+
+  const pointAt = (atDayId: string | null, atPhase: Phase | null) => {
+    const day = dayRows?.find((d) => d.id === atDayId);
+    return day && atPhase
+      ? { dayNumber: day.number as number, phase: atPhase }
+      : null;
+  };
+  const target = pointAt(dayId, phase);
+  const allowed =
+    target !== null &&
+    canJumpToPhase({
+      started: run.started,
+      ended: run.ended,
+      target,
+      current: pointAt(run.current_day_id, run.current_phase),
+      furthest: pointAt(run.furthest_day_id, run.furthest_phase),
+    });
+  if (!allowed) return;
 
   // Pause first (idempotent — no-ops if already paused or not started).
   await supabase.rpc("pause_playthrough", { p_id: id });

@@ -467,6 +467,45 @@ function expectResumed(
   expect(Math.abs(run.phase_total_paused_ms)).toBeLessThan(30_000);
 }
 
+describe("goToPhase", () => {
+  it("should move back to an earlier phase and pause", async () => {
+    const { playthroughId, dayIds } = await seedRunningPlaythrough("jump-back");
+
+    await goToPhase(playthroughId, dayIds[0], "top_of_day");
+
+    const run = await readRun(playthroughId);
+    expect(run.current_phase).toBe("top_of_day");
+    expect(run.paused_at).not.toBeNull();
+  });
+
+  it.each([
+    ["a target beyond the furthest point", {}, 1, "top_of_day"],
+    [
+      "a future day before the first advance",
+      { furthest_day_id: null, furthest_phase: null },
+      1,
+      "sorting",
+    ],
+    ["an ended run", { ended: true }, 0, "top_of_day"],
+    ["a run that is not started", { started: false }, 0, "top_of_day"],
+  ] as const)("should refuse %s", async (_, patch, dayIndex, phase) => {
+    const { playthroughId, dayIds } = await seedRunningPlaythrough("jump-refuse");
+    const { error } = await sb
+      .from("playthroughs")
+      .update(patch)
+      .eq("id", playthroughId);
+    expect(error).toBeNull();
+
+    await goToPhase(playthroughId, dayIds[dayIndex], phase);
+
+    const run = await readRun(playthroughId);
+    expect(run.current_day_id).toBe(dayIds[0]);
+    expect(run.current_phase).toBe("sorting");
+    expect(run.paused_at).toBeNull();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
 describe("resuming after the phase timer changed while paused", () => {
   it("should resume after advancing the phase while paused", async () => {
     const { playthroughId } = await seedRunningPlaythrough("paused-advance");
