@@ -4,7 +4,7 @@ Audited at `origin/main` c5ce90a. No product code was changed.
 
 ## Current state
 
-The authoring tool is largely built. The playable show exists only on unmerged branches. Development stopped in August 2026.
+The authoring tool is largely built. At the time of this audit the playable show existed only on unmerged branches, and development had stopped in August 2026. Play mode (`playthrough-mode`) was merged into `main` on 2026-12-25 in PR #154; `osc-mvp` and `content-status` are still unmerged.
 
 | Check | Result |
 | --- | --- |
@@ -18,7 +18,7 @@ The authoring tool is largely built. The playable show exists only on unmerged b
 
 | Branch | Contents | State |
 | --- | --- | --- |
-| `playthrough-mode` | Play shell, timers, phase advance, action cascade, endings at runtime, sorting mini-game | 20 commits. The remote copy is older. The worktree has five uncommitted modified files |
+| `playthrough-mode` | Play shell, timers, phase advance, action cascade, endings at runtime, sorting mini-game | Merged into `main` on 2026-12-25 (PR #154), including the five formerly uncommitted files |
 | `content-status` | Inspection letter status enum, dots and picker | 3 commits, never pushed |
 | `osc-mvp` | OSC bridge, `/api/osc`, slot state | 8 commits; remote copy is older |
 | `fix/rls` | RLS on `keep_alive` | PR #135, green, already applied to production |
