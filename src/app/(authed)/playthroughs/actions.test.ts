@@ -6,6 +6,7 @@ import {
   addLetters,
   addPlaythrough,
   addPlaythroughChoice,
+  addReportSegment,
   cleanupTestData,
   makeTestClient,
   seedStoryline,
@@ -617,5 +618,106 @@ describe("startPlaythrough", () => {
     expect(logs[0].exited_at).not.toBeNull();
     expect(logs[0].elapsed_ms).not.toBeNull();
     expect(logs[1].exited_at).toBeNull();
+  });
+});
+
+describe("choosing for a letter left unanswered, from a past point", () => {
+  /** Cursor on day 1 inspection, run already at day 2 top of day. */
+  async function seedPastUnanswered(suffix: string) {
+    const seed = await seedStoryline(sb, { suffix, days: 2, abbreviation: "Q" });
+    const [day1, day2] = seed.dayIds;
+    const [letterId] = await addLetters(sb, { groupId: seed.groupId, count: 1 });
+    const segmentId = await addReportSegment(sb, {
+      reportGroupId: seed.reportGroupId,
+      variant: "i",
+    });
+    const actionId = await addAction(sb, { letterId });
+    const playthroughId = await addPlaythrough(sb, { suffix });
+    const { error } = await sb
+      .from("playthroughs")
+      .update({
+        started: true,
+        current_day_id: day1,
+        current_phase: "inspection",
+        furthest_day_id: day2,
+        furthest_phase: "top_of_day",
+      })
+      .eq("id", playthroughId);
+    expect(error).toBeNull();
+    const logs = await sb.from("playthrough_phase_log").insert([
+      { playthrough_id: playthroughId, day_id: day1, phase: "inspection" },
+      { playthrough_id: playthroughId, day_id: day1, phase: "end_of_day" },
+      { playthrough_id: playthroughId, day_id: day2, phase: "top_of_day" },
+    ]);
+    expect(logs.error).toBeNull();
+    const fired = await sb.from("playthrough_report_segments_fired").insert({
+      playthrough_id: playthroughId,
+      day_id: day2,
+      report_segment_id: segmentId,
+    });
+    expect(fired.error).toBeNull();
+    return { playthroughId, letterId, actionId, day1, day2 };
+  }
+
+  async function readProgress(playthroughId: string) {
+    const [run, logs, fired] = await Promise.all([
+      sb
+        .from("playthroughs")
+        .select("furthest_day_id, furthest_phase")
+        .eq("id", playthroughId)
+        .single(),
+      sb
+        .from("playthrough_phase_log")
+        .select("phase")
+        .eq("playthrough_id", playthroughId)
+        .is("superseded_at", null),
+      sb
+        .from("playthrough_report_segments_fired")
+        .select("id")
+        .eq("playthrough_id", playthroughId),
+    ]);
+    return {
+      furthest: run.data,
+      livePhases: (logs.data ?? []).map((l) => l.phase).sort(),
+      firedCount: fired.data?.length,
+    };
+  }
+
+  function choiceForm(
+    playthroughId: string,
+    letterId: string,
+    actionId?: string
+  ): FormData {
+    const fd = new FormData();
+    fd.set("playthrough_id", playthroughId);
+    fd.set("inspection_letter_id", letterId);
+    if (actionId) fd.set("chosen_action_id", actionId);
+    return fd;
+  }
+
+  it("should invalidate the progress after the cursor", async () => {
+    const run = await seedPastUnanswered("past-new-choice");
+
+    await chooseAction(
+      choiceForm(run.playthroughId, run.letterId, run.actionId)
+    );
+
+    expect(await readProgress(run.playthroughId)).toEqual({
+      furthest: { furthest_day_id: run.day1, furthest_phase: "inspection" },
+      livePhases: ["inspection"],
+      firedCount: 0,
+    });
+  });
+
+  it("should keep progress when there is no choice to clear", async () => {
+    const run = await seedPastUnanswered("past-clear-none");
+
+    await clearChoice(choiceForm(run.playthroughId, run.letterId));
+
+    expect(await readProgress(run.playthroughId)).toEqual({
+      furthest: { furthest_day_id: run.day2, furthest_phase: "top_of_day" },
+      livePhases: ["end_of_day", "inspection", "top_of_day"],
+      firedCount: 1,
+    });
   });
 });

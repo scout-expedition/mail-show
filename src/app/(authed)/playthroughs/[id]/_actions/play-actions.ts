@@ -103,8 +103,10 @@ export async function chooseAction(formData: FormData) {
   );
   if (error) throw new Error(error.message);
 
-  // Cascade: clear downstream choices + supersede forward logs.
-  if (atPast && oldActionId) {
+  // Cascade: clear downstream choices + supersede forward logs. A letter that
+  // had no choice still invalidates the progress; with a null old action the
+  // function simply has no downstream letters to walk.
+  if (atPast) {
     const { error: cascadeError } = await supabase.rpc(
       "cascade_action_change",
       {
