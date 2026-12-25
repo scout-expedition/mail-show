@@ -12,7 +12,10 @@ import { IconStopwatch } from "@tabler/icons-react";
 import { Pause, Play } from "lucide-react";
 import { usePresenceContext } from "@/lib/realtime/presence-context";
 import { useServerClock } from "@/lib/playthrough/use-server-clock";
-import { gameElapsedMs } from "@/lib/playthrough/timer";
+import {
+  gameElapsedAtFirstRender,
+  gameElapsedMs,
+} from "@/lib/playthrough/timer";
 import { pauseGame, resumeGame } from "../_actions/play-actions";
 import type { Playthrough } from "@/lib/db/types";
 
@@ -39,9 +42,10 @@ function formatMs(ms: number): string {
  */
 export function GameTimer({ playthrough }: { playthrough: Playthrough }) {
   const nowMs = useServerClock();
-  const [display, setDisplay] = useState(() =>
-    formatMs(gameElapsedMs(playthrough, nowMs()))
-  );
+  const [display, setDisplay] = useState(() => {
+    const elapsed = gameElapsedAtFirstRender(playthrough);
+    return elapsed === null ? "--:--:--" : formatMs(elapsed);
+  });
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const popRef = useRef<HTMLDivElement | null>(null);

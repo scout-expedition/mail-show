@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { gameElapsedMs, phaseElapsedMs, phaseRemainingMs } from "./timer";
+import {
+  gameElapsedAtFirstRender,
+  gameElapsedMs,
+  phaseElapsedMs,
+  phaseRemainingAtFirstRender,
+  phaseRemainingMs,
+} from "./timer";
 import type { Day, Playthrough } from "@/lib/db/types";
 
 // ---------------------------------------------------------------------------
@@ -310,5 +316,55 @@ describe("phaseRemainingMs", () => {
       // 0ms allotted - 3min elapsed = -3min overtime
       expect(phaseRemainingMs(p, day, T3)).toBe(-180_000);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// First-render values (server HTML and hydration must agree)
+// ---------------------------------------------------------------------------
+
+const running = {
+  started: true,
+  started_at: new Date(T0).toISOString(),
+  phase_started_at: new Date(T0).toISOString(),
+};
+const paused = {
+  ...running,
+  paused_at: new Date(T1).toISOString(),
+  phase_paused_at: new Date(T1).toISOString(),
+};
+
+describe("gameElapsedAtFirstRender", () => {
+  it("should return null while running, since the value depends on the clock", () => {
+    expect(gameElapsedAtFirstRender(makePlaythrough(running))).toBeNull();
+  });
+
+  it("should return the frozen elapsed time when paused", () => {
+    expect(gameElapsedAtFirstRender(makePlaythrough(paused))).toBe(60_000);
+  });
+
+  it("should return 0 before the game starts", () => {
+    expect(gameElapsedAtFirstRender(makePlaythrough())).toBe(0);
+  });
+});
+
+describe("phaseRemainingAtFirstRender", () => {
+  it("should return undefined while running, since the value depends on the clock", () => {
+    const p = makePlaythrough(running);
+    expect(phaseRemainingAtFirstRender(p, makeDay())).toBeUndefined();
+  });
+
+  it("should return the frozen remaining time when paused", () => {
+    const p = makePlaythrough(paused);
+    expect(phaseRemainingAtFirstRender(p, makeDay())).toBe(540_000);
+  });
+
+  it("should return the full allotment when the phase has not started", () => {
+    expect(phaseRemainingAtFirstRender(makePlaythrough(), makeDay())).toBe(600_000);
+  });
+
+  it("should return null for an untimed phase, even while running", () => {
+    const p = makePlaythrough({ ...running, current_phase: "top_of_day" });
+    expect(phaseRemainingAtFirstRender(p, makeDay())).toBeNull();
   });
 });

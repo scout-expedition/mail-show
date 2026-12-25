@@ -10,7 +10,11 @@ import {
 import { IconHourglass } from "@tabler/icons-react";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import { useServerClock } from "@/lib/playthrough/use-server-clock";
-import { phaseElapsedMs, phaseRemainingMs } from "@/lib/playthrough/timer";
+import {
+  phaseElapsedMs,
+  phaseRemainingAtFirstRender,
+  phaseRemainingMs,
+} from "@/lib/playthrough/timer";
 import {
   pauseGame,
   resumeGame,
@@ -68,8 +72,10 @@ export function PhaseTimer({
 }) {
   const nowMs = useServerClock();
 
-  const computeRemaining = () => phaseRemainingMs(playthrough, currentDay, nowMs());
-  const [remaining, setRemaining] = useState<number | null>(computeRemaining);
+  // null = untimed phase; undefined = running, not yet read from the clock.
+  const [remaining, setRemaining] = useState<number | null | undefined>(() =>
+    phaseRemainingAtFirstRender(playthrough, currentDay)
+  );
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const popRef = useRef<HTMLDivElement | null>(null);
@@ -156,7 +162,10 @@ export function PhaseTimer({
 
   if (remaining === null) return null;
 
-  const { display, overtime } = formatCountdown(remaining);
+  const { display, overtime } =
+    remaining === undefined
+      ? { display: "--:--", overtime: false }
+      : formatCountdown(remaining);
 
   const readout = (
     <>

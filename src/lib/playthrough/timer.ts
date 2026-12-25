@@ -17,6 +17,27 @@ function isGamePaused(p: Playthrough): boolean {
   return p.paused_at !== null;
 }
 
+/*
+ * The `*AtFirstRender` helpers never read the clock, so server HTML and
+ * hydration agree. A running value is left for the client to fill in on mount.
+ */
+
+/** Game elapsed for the first render, or null while running. */
+export function gameElapsedAtFirstRender(p: Playthrough): number | null {
+  if (p.started && p.started_at !== null && !isGamePaused(p)) return null;
+  return gameElapsedMs(p, 0);
+}
+
+/** `phaseRemainingMs` for the first render, or undefined while running. */
+export function phaseRemainingAtFirstRender(
+  p: Playthrough,
+  day: Day
+): number | null | undefined {
+  const remaining = phaseRemainingMs(p, day, 0);
+  const running = p.phase_started_at !== null && !isGamePaused(p);
+  return remaining !== null && running ? undefined : remaining;
+}
+
 /**
  * Total game elapsed in milliseconds.
  *
